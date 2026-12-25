@@ -138,7 +138,7 @@ main { min-width: 0; }
 .search { max-width: 20rem; }
 .copy { display: flex; gap: .5rem; max-width: 44rem; }
 
-.scroll { overflow-x: auto; }
+.scroll { position: relative; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--white); border-radius: 8px; overflow: hidden; }
 table.narrow { max-width: 34rem; }
 th { text-align: left; font-weight: 500; color: var(--muted); background: #e9edf6; }
