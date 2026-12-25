@@ -1,0 +1,323 @@
+/** A bot's drawing: its boxes, its lines, and the checks it must pass before it can go live. Used by the server and the web app. */
+import { normalise } from "./words.ts";
+
+export type StartMatch = "exact" | "contains" | "firstOfDay";
+export type RuleOp = "equals" | "contains" | "between" | "empty";
+
+export interface BoxData {
+  start: { match: StartMatch; rows: { id: string; words: string[] }[] };
+  message: { text: string };
+  question: {
+    text: string;
+    answer: "options" | "text";
+    options: { id: string; label: string }[];
+    /** Name to keep the answer under, for {{name}} later. Empty: not kept. */
+    saveAs: string;
+    /** Sent when the reply is not one of the options. Empty: a standard line. */
+    retryText: string;
+    maxRetries: number;
+    /** Minutes to wait before the "No reply" line is taken. null: wait until the 24-hour window ends. */
+    waitMinutes: number | null;
+  };
+  save: { to: "bot" | "contact"; field: string; value: string };
+  check: { value: string; rules: { id: string; op: RuleOp; a: string; b: string }[] };
+  counter: { name: string; prefix: string; digits: number; saveAs: string };
+  sheet: { link: string; tab: string; columns: { id: string; header: string; value: string }[] };
+  goto: { boxId: string };
+  alert: { userIds: string[]; text: string };
+  handover: { userId: string | null };
+}
+
+export type BoxType = keyof BoxData;
+export type Box = {
+  [T in BoxType]: { id: string; no: number; type: T; position: { x: number; y: number }; data: BoxData[T] };
+}[BoxType];
+export type Line = { id: string; source: string; sourceHandle: string; target: string };
+export type Flow = { boxes: Box[]; lines: Line[] };
+export type Problem = { boxId?: string; level: "error" | "warning"; text: string };
+
+export const BOX_NAMES: Record<BoxType, string> = {
+  start: "Start",
+  message: "Send message",
+  question: "Ask question",
+  save: "Save value",
+  check: "Check value",
+  counter: "Number counter",
+  sheet: "Google Sheet row",
+  goto: "Go to",
+  alert: "Alert team",
+  handover: "Hand over",
+};
+
+/** WhatsApp's own limits. */
+export const LIMITS = {
+  text: 4096,
+  textWithOptions: 1024,
+  buttons: 3,
+  buttonLabel: 20,
+  options: 10,
+  listLabel: 24,
+} as const;
+
+export const ENGAGEMENT = ["Hot", "Warm", "Cold", "Stop"] as const;
+
+/** Words every bot can use as {{word}} without filling them itself. */
+export const BUILT_IN_WORDS = ["name", "phone", "city", "salesAgent", "engagement", "message", "date", "time"] as const;
+
+const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+export const WORD_IN_TEXT = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
+
+export function newBoxData<T extends BoxType>(type: T): BoxData[T] {
+  const all: BoxData = {
+    start: { match: "exact", rows: [] },
+    message: { text: "" },
+    question: { text: "", answer: "options", options: [], saveAs: "", retryText: "", maxRetries: 2, waitMinutes: null },
+    save: { to: "contact", field: "engagement", value: "" },
+    check: { value: "", rules: [] },
+    counter: { name: "", prefix: "", digits: 4, saveAs: "" },
+    sheet: { link: "", tab: "", columns: [] },
+    goto: { boxId: "" },
+    alert: { userIds: [], text: "" },
+    handover: { userId: null },
+  };
+  return all[type];
+}
+
+/** The lines that can leave a box: the ID used in `Line.sourceHandle`, and the words shown beside it. */
+export function outputsOf(box: Box): { id: string; label: string }[] {
+  switch (box.type) {
+    case "start":
+      return box.data.match === "firstOfDay"
+        ? [{ id: "next", label: "First message of the day" }]
+        : box.data.rows.map((r) => ({ id: `row:${r.id}`, label: r.words.join(" / ") }));
+    case "question": {
+      const answers = box.data.answer === "text"
+        ? [{ id: "next", label: "Any answer" }]
+        : [...box.data.options.map((o) => ({ id: `opt:${o.id}`, label: o.label })), { id: "noMatch", label: "Wrong answer" }];
+      return box.data.waitMinutes ? [...answers, { id: "noInput", label: "No reply" }] : answers;
+    }
+    case "check":
+      return [...box.data.rules.map((r) => ({ id: `rule:${r.id}`, label: ruleLabel(r) })), { id: "else", label: "Anything else" }];
+    case "goto":
+    case "handover":
+      return [];
+    default:
+      return [{ id: "next", label: "" }];
+  }
+}
+
+function ruleLabel(r: BoxData["check"]["rules"][number]): string {
+  switch (r.op) {
+    case "equals": return `is ${r.a}`;
+    case "contains": return `has ${r.a}`;
+    case "between": return `${r.a} to ${r.b}`;
+    case "empty": return "is empty";
+  }
+}
+
+export function sheetIdFrom(link: string): string | null {
+  const text = link.trim();
+  const inLink = /\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(text);
+  if (inLink) return inLink[1]!;
+  return /^[A-Za-z0-9_-]{20,}$/.test(text) ? text : null;
+}
+
+export function boxTitle(box: Box): string {
+  return `${box.no}. ${BOX_NAMES[box.type]}`;
+}
+
+/** What is wrong with a drawing. An error stops the bot from going live; a warning does not. */
+export function validateFlow(flow: Flow): Problem[] {
+  const problems: Problem[] = [];
+  const starts = flow.boxes.filter((b) => b.type === "start");
+  if (starts.length !== 1) problems.push({ level: "error", text: "The bot needs one start box." });
+
+  for (const box of flow.boxes) {
+    for (const text of boxErrors(box, flow)) problems.push({ boxId: box.id, level: "error", text });
+  }
+  const looping = loopWithoutQuestion(flow);
+  if (looping) {
+    problems.push({ boxId: looping, level: "error", text: "From here the boxes go round and never stop. Put a question in the loop, or remove the line back." });
+  }
+
+  const reached = reachable(flow, starts[0]?.id);
+  const known = knownWords(flow);
+  for (const box of flow.boxes) {
+    if (starts.length && !reached.has(box.id)) problems.push({ boxId: box.id, level: "warning", text: "This box never runs, because no line leads to it." });
+    const unknown = new Set(textsOf(box).flatMap((t) => [...t.matchAll(WORD_IN_TEXT)].map((m) => m[1]!)).filter((w) => !known.has(w)));
+    for (const word of unknown) problems.push({ boxId: box.id, level: "warning", text: `Nothing in this bot fills {{${word}}}. It stays empty unless the contact has that field.` });
+  }
+  return problems;
+}
+
+function boxErrors(box: Box, flow: Flow): string[] {
+  const out: string[] = [];
+  const connected = (output: string) =>
+    flow.lines.some((l) => l.source === box.id && l.sourceHandle === output && flow.boxes.some((b) => b.id === l.target));
+
+  switch (box.type) {
+    case "start": {
+      if (box.data.match === "firstOfDay") {
+        if (!connected("next")) out.push("The start box is not connected to anything.");
+        break;
+      }
+      if (!box.data.rows.length) out.push("Add at least one word or button that starts this bot.");
+      const seen = new Set<string>();
+      for (const row of box.data.rows) {
+        const words = row.words.filter((w) => w.trim());
+        if (!words.length) { out.push("One start row is empty. Write a word in it or remove it."); continue; }
+        for (const word of words) {
+          if (seen.has(normalise(word))) out.push(`"${word}" is there twice.`);
+          seen.add(normalise(word));
+        }
+        if (!connected(`row:${row.id}`)) out.push(`"${words.join(" / ")}" is not connected to anything.`);
+      }
+      break;
+    }
+    case "message":
+      out.push(...textErrors(box.data.text, LIMITS.text, "Write the message."));
+      break;
+    case "question": {
+      const d = box.data;
+      out.push(...textErrors(d.text, d.answer === "options" ? LIMITS.textWithOptions : LIMITS.text, "Write the question."));
+      if (d.retryText.trim()) out.push(...textErrors(d.retryText, LIMITS.textWithOptions, ""));
+      if (d.saveAs.trim()) out.push(...nameErrors(d.saveAs));
+      if (d.waitMinutes !== null && !(d.waitMinutes >= 1 && d.waitMinutes <= 1440)) out.push("The waiting time must be between 1 and 1440 minutes.");
+      if (d.answer === "text") break;
+      if (!d.options.length) out.push("Add at least one option.");
+      if (d.options.length > LIMITS.options) out.push(`WhatsApp allows up to ${LIMITS.options} options.`);
+      const max = d.options.length > LIMITS.buttons ? LIMITS.listLabel : LIMITS.buttonLabel;
+      const seen = new Set<string>();
+      for (const o of d.options) {
+        const label = o.label.trim();
+        if (!label) { out.push("One option is empty."); continue; }
+        if (label.length > max) out.push(`"${label}" is too long: up to ${max} characters with this many options.`);
+        if (seen.has(normalise(label))) out.push(`The option "${label}" is there twice.`);
+        seen.add(normalise(label));
+        if (!connected(`opt:${o.id}`)) out.push(`The option "${label}" is not connected to anything.`);
+      }
+      break;
+    }
+    case "save": {
+      const { to, field, value } = box.data;
+      out.push(...nameErrors(field));
+      if (to === "contact" && field.trim() === "phone") out.push("A contact's phone number cannot be changed by a bot.");
+      if (to === "contact" && field.trim() === "engagement" && !value.includes("{{") && !ENGAGEMENT.some((e) => e === value.trim())) {
+        out.push("Engagement must be Hot, Warm, Cold or Stop.");
+      }
+      out.push(...blankErrors(value));
+      break;
+    }
+    case "check":
+      if (!box.data.value.trim()) out.push("Choose the value to check.");
+      if (!box.data.rules.length) out.push("Add at least one rule.");
+      for (const r of box.data.rules) {
+        if (r.op === "between") {
+          if ([r.a, r.b].some((n) => n.trim() === "" || Number.isNaN(Number(n)))) out.push("A \"between\" rule needs two numbers.");
+        } else if (r.op !== "empty" && !r.a.trim()) out.push("One rule has nothing to compare with.");
+      }
+      break;
+    case "counter":
+      if (!box.data.name.trim()) out.push("Give the counter a name.");
+      out.push(...nameErrors(box.data.saveAs));
+      if (!(box.data.digits >= 1 && box.data.digits <= 10)) out.push("The number of digits must be between 1 and 10.");
+      break;
+    case "sheet":
+      if (!sheetIdFrom(box.data.link)) out.push("Paste the Google Sheet link.");
+      if (!box.data.tab.trim()) out.push("Write the name of the sheet's tab.");
+      if (!box.data.columns.length) out.push("Add at least one column.");
+      if (box.data.columns.some((c) => !c.header.trim())) out.push("One column has no heading.");
+      for (const c of box.data.columns) out.push(...blankErrors(c.value));
+      break;
+    case "goto": {
+      const target = flow.boxes.find((b) => b.id === box.data.boxId);
+      if (!target || target.type === "start" || target.id === box.id) out.push("Choose the box to go to.");
+      break;
+    }
+    case "alert":
+      if (!box.data.userIds.length) out.push("Choose who gets the alert.");
+      out.push(...textErrors(box.data.text, LIMITS.text, "Write the alert."));
+      break;
+    case "handover":
+      break;
+  }
+  return out;
+}
+
+function textErrors(text: string, max: number, ifEmpty: string): string[] {
+  if (!text.trim()) return [ifEmpty];
+  const out = blankErrors(text);
+  if (text.length > max) out.push(`The text is too long: ${text.length} characters, up to ${max} allowed here.`);
+  return out;
+}
+
+function blankErrors(text: string): string[] {
+  const out = [...text.matchAll(/\[\[.*?\]\]/gs)].map((m) => `Fill in ${m[0]}.`);
+  if (text.replace(WORD_IN_TEXT, "").includes("{{")) out.push("There is an unfinished {{word}}. Use letters, numbers and _ between the brackets.");
+  return out;
+}
+
+function nameErrors(name: string): string[] {
+  return NAME.test(name.trim()) ? [] : [`"${name}" cannot be used as a name. Use letters, numbers and _, starting with a letter.`];
+}
+
+/** Every text in a box that may hold {{words}}. */
+function textsOf(box: Box): string[] {
+  switch (box.type) {
+    case "message": case "alert": return [box.data.text];
+    case "question": return [box.data.text, box.data.retryText];
+    case "save": case "check": return [box.data.value];
+    case "sheet": return box.data.columns.map((c) => c.value);
+    default: return [];
+  }
+}
+
+function knownWords(flow: Flow): Set<string> {
+  const known = new Set<string>(BUILT_IN_WORDS);
+  for (const b of flow.boxes) {
+    if (b.type === "question" || b.type === "counter") known.add(b.data.saveAs.trim());
+    if (b.type === "save") known.add(b.data.field.trim());
+  }
+  return known;
+}
+
+/** The boxes that can run straight after this one. */
+function nextBoxes(flow: Flow, box: Box): string[] {
+  const byLine = flow.lines.filter((l) => l.source === box.id).map((l) => l.target);
+  return box.type === "goto" ? [box.data.boxId] : byLine;
+}
+
+function reachable(flow: Flow, startId: string | undefined): Set<string> {
+  const seen = new Set<string>();
+  const todo = startId ? [startId] : [];
+  while (todo.length) {
+    const id = todo.pop()!;
+    const box = flow.boxes.find((b) => b.id === id);
+    if (!box || seen.has(id)) continue;
+    seen.add(id);
+    todo.push(...nextBoxes(flow, box));
+  }
+  return seen;
+}
+
+/** A box on a loop that has no question in it, or null. Questions wait for the party, so a loop through one is safe. */
+function loopWithoutQuestion(flow: Flow): string | null {
+  const state = new Map<string, "open" | "done">();
+  const visit = (id: string): string | null => {
+    const box = flow.boxes.find((b) => b.id === id);
+    if (!box || box.type === "question" || state.get(id) === "done") return null;
+    if (state.get(id) === "open") return id;
+    state.set(id, "open");
+    for (const next of nextBoxes(flow, box)) {
+      const found = visit(next);
+      if (found) return found;
+    }
+    state.set(id, "done");
+    return null;
+  };
+  for (const box of flow.boxes) {
+    const found = visit(box.id);
+    if (found) return found;
+  }
+  return null;
+}
