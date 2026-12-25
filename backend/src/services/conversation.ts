@@ -1,0 +1,176 @@
+/** Live chats: what happens when a party writes, taps or stays silent. */
+import type { Flow } from "../../../shared/flow.ts";
+import { normalise } from "../../../shared/words.ts";
+import { pickNext } from "../engine/pick.ts";
+import { resumeFlow, startFlow, type Out, type Ports, type State } from "../engine/run.ts";
+import { Alert, Bot, Contact, Counter, Message, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
+import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
+import type { Sender } from "../whatsapp/sender.ts";
+import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, WINDOW_MS, windowOpen } from "./contacts.ts";
+
+export interface Deps { sender: Sender; now: () => Date }
+
+/** "Stop promotions" is the text of WhatsApp's own opt-out button. */
+const STOP_WORDS = ["stop", "stop promotions", "unsubscribe"];
+
+export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
+  return inOrder(e.waUserId ?? e.phone ?? e.id, async () => {
+    const contact = await findOrCreateContact(e);
+    const message = await logIncoming(contact, e);
+    if (!message) return;
+
+    const before = contact.lastInboundAt ?? null;
+    if (!before || e.at > before) contact.lastInboundAt = e.at;
+    if (deps.now().getTime() - e.at.getTime() < WINDOW_MS) await answer(contact, e, before, deps);
+
+    await touch(contact, e.said.text || "(photo, voice note or file)", e.at);
+    await Message.updateOne({ _id: message._id }, { handled: true });
+  });
+}
+
+/** Null when this message was dealt with before: WhatsApp repeats a delivery it thinks we missed. */
+async function logIncoming(contact: ContactDoc, e: IncomingMessage): Promise<MessageDoc | null> {
+  const seen = await Message.findOne({ waMessageId: e.id });
+  if (seen) return seen.handled ? null : seen;
+  try {
+    return await Message.create({ contactId: contact._id, direction: "in", kind: e.said.kind, text: e.said.text, waMessageId: e.id, status: "received", handled: false, at: e.at });
+  } catch (error) {
+    if (isDuplicate(error)) return null;
+    throw error;
+  }
+}
+
+async function answer(contact: ContactDoc, e: IncomingMessage, before: Date | null, deps: Deps) {
+  const now = deps.now();
+  const bots = (await Bot.find({ active: true }).sort({ createdAt: 1 }).lean()).map((b) => ({ id: String(b._id), flow: b.flow }));
+  const session = await Session.findOne({ contactId: contact._id }).lean();
+  let current = session && session.until > now ? { botId: String(session.botId), state: session.state } : null;
+
+  const stopping = STOP_WORDS.includes(normalise(e.said.text));
+  if (stopping) {
+    optOut(contact, now);
+    await contact.save();
+    await Session.deleteOne({ contactId: contact._id });
+    current = null;
+  }
+
+  const next = pickNext(bots, current, e.said, {
+    firstOfDay: !before || indianDay(before) < indianDay(e.at),
+    // Someone who says STOP gets a bot's reply only when that bot is made for the word.
+    handedOver: stopping || (!!contact.handoverUntil && contact.handoverUntil > now),
+  });
+  if (next.kind === "none") return;
+  const bot = bots.find((b) => b.id === (next.kind === "start" ? next.botId : current!.botId))!;
+  const ports = livePorts(contact, bot.id, deps);
+  const state = next.kind === "start"
+    ? await startFlow(bot.flow, next.output, e.said.text, ports)
+    : await resumeFlow(bot.flow, current!.state, e.said, ports);
+  await keepPlace(contact, bot.id, state, now);
+}
+
+/** Runs the "No reply" line of every question whose time is up. */
+export async function endWaits(deps: Deps, now = deps.now()) {
+  const at: Deps = { ...deps, now: () => now };
+  for (const s of await Session.find({ until: { $lte: now } }).lean()) {
+    const contact = await Contact.findById(s.contactId);
+    await inOrder(contact?.waUserId ?? contact?.phone ?? String(s.contactId), async () => {
+      // Taking the session away first makes sure that only one run deals with it.
+      const mine = await Session.findOneAndDelete({ _id: s._id, until: s.until }).lean();
+      if (!mine || !contact || mine.state.waitMinutes === null) return;
+      const bot = await Bot.findOne({ _id: mine.botId, active: true }).lean();
+      if (!bot) return;
+      const state = await resumeFlow(bot.flow as Flow, mine.state, { kind: "noInput" }, livePorts(contact, String(bot._id), at));
+      await keepPlace(contact, String(bot._id), state, now);
+    });
+  }
+}
+
+async function keepPlace(contact: ContactDoc, botId: string, state: State | null, now: Date) {
+  if (!state) {
+    await Session.deleteOne({ contactId: contact._id });
+    return;
+  }
+  // A minute before the 24-hour window closes, so that the "No reply" message can still go out.
+  const windowEnd = contact.lastInboundAt!.getTime() + WINDOW_MS - 60_000;
+  const wait = state.waitMinutes === null ? Infinity : now.getTime() + state.waitMinutes * 60_000;
+  await Session.replaceOne({ contactId: contact._id }, { contactId: contact._id, botId, state, until: new Date(Math.min(wait, windowEnd)) } as never, { upsert: true });
+}
+
+function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
+  return {
+    fields: () => fieldsOf(contact),
+    now: deps.now,
+    send: (out) => sendOut(contact, out, botId, deps),
+    async saveContact(field, value) {
+      setField(contact, field, value, deps.now());
+      await contact.save();
+    },
+    nextNumber,
+    async addSheetRow(row) { await SheetRow.create(row); },
+    async alert({ userIds, text }) {
+      for (const user of await User.find({ _id: { $in: userIds }, active: true })) {
+        await Alert.create({ userId: user._id, contactId: contact._id, text, at: deps.now() });
+        // Free text reaches a team member only if they wrote to this number within 24 hours. The app shows every alert.
+        const theirs = user.phone ? await Contact.findOne({ phone: user.phone }) : null;
+        if (theirs && windowOpen(theirs, deps.now())) await sendOut(theirs, { text }, botId, deps);
+      }
+    },
+    async handover(userId) {
+      const user = userId ? await User.findOne({ _id: userId, active: true }) : null;
+      if (user) contact.assignedTo = user._id;
+      contact.handoverUntil = new Date(deps.now().getTime() + WINDOW_MS);
+      await contact.save();
+    },
+  };
+}
+
+/** Sends and logs one message. A failure is kept on the message, so that the bot carries on with its other boxes. */
+async function sendOut(contact: ContactDoc, out: Out, botId: string, deps: Deps) {
+  const message = await Message.create({
+    contactId: contact._id, direction: "out", kind: "text", text: out.text, options: out.options?.map((o) => o.label), botId, status: "sending", at: deps.now(),
+  });
+  try {
+    if (!out.text.trim()) throw new Error("The message was empty, because the values in it were empty");
+    if (!windowOpen(contact, deps.now())) throw new Error("The party last wrote more than 24 hours ago, so only a template can be sent");
+    const { id } = await deps.sender.send({ phone: contact.phone ?? null, waUserId: contact.waUserId ?? null }, out);
+    await Message.updateOne({ _id: message._id }, { status: "sent", waMessageId: id });
+  } catch (e) {
+    await Message.updateOne({ _id: message._id }, { status: "failed", error: e instanceof Error ? e.message : String(e) });
+  }
+  await touch(contact, out.text, deps.now());
+}
+
+const RANK = { received: 0, sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
+
+/** Updates can arrive in any order, so a message only ever moves forward. */
+export async function handleStatus(e: StatusUpdate) {
+  const earlier = (Object.keys(RANK) as (keyof typeof RANK)[]).filter((s) => RANK[s] < RANK[e.status] && !(e.status === "failed" && s === "read"));
+  await Message.updateOne({ waMessageId: e.id, direction: "out", status: { $in: earlier } }, { status: e.status, error: e.error });
+}
+
+async function nextNumber(name: string): Promise<number> {
+  const next = () => Counter.findOneAndUpdate({ _id: name }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after" });
+  const counter = await next().catch((e) => { if (isDuplicate(e)) return next(); throw e; });
+  return counter!.value;
+}
+
+async function touch(contact: ContactDoc, text: string, at: Date) {
+  contact.lastMessage = text.slice(0, 200);
+  if (!contact.lastMessageAt || at > contact.lastMessageAt) contact.lastMessageAt = at;
+  await contact.save();
+}
+
+function indianDay(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(at);
+}
+
+const queues = new Map<string, Promise<unknown>>();
+
+/** Runs the jobs of one party one after the other, in the order they came. Works within one server process. */
+function inOrder(key: string, job: () => Promise<void>): Promise<void> {
+  const mine = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(job);
+  queues.set(key, mine);
+  const clear = () => { if (queues.get(key) === mine) queues.delete(key); };
+  mine.then(clear, clear);
+  return mine;
+}

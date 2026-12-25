@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+const text = z.string().trim().default("");
+
+const Env = z.object({
+  PORT: z.coerce.number().default(4000),
+  MONGO_URI: z.string().min(1),
+  JWT_SECRET: z.string().min(32),
+  PUBLIC_URL: text,
+  NODE_ENV: text,
+  ADMIN_EMAIL: text,
+  ADMIN_PASSWORD: text,
+  META_ACCESS_TOKEN: text,
+  META_PHONE_NUMBER_ID: text,
+  META_APP_SECRET: text,
+  META_VERIFY_TOKEN: text,
+  META_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v26.0"),
+  META_BASE_URL: z.string().default("https://graph.facebook.com"),
+  COMBOT_WEBHOOK_SECRET: z.string().trim().refine((s) => !s || s.length >= 24, "use at least 24 characters").default(""),
+  GOOGLE_SERVICE_ACCOUNT_JSON: text,
+});
+export type Env = z.infer<typeof Env>;
+
+export function readEnv(source: Record<string, string | undefined> = process.env): Env {
+  // An empty line in a .env file means "not set".
+  const given = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ""));
+  const env = Env.safeParse(given);
+  if (!env.success) {
+    throw new Error("Server settings are wrong:\n" + env.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n"));
+  }
+  return env.data;
+}

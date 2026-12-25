@@ -1,0 +1,90 @@
+import { ENGAGEMENT } from "../../../shared/flow.ts";
+import { Alert, Contact, Message, Session, type ContactDoc } from "../models.ts";
+
+export const WINDOW_MS = 24 * 3600_000;
+
+type Known = { phone: string | null; waUserId: string | null; name: string | null };
+
+/** The contact behind a message. Fills in whichever of phone, user ID and name was missing. */
+export async function findOrCreateContact(who: Known): Promise<ContactDoc> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await findOrCreate(who);
+    } catch (e) {
+      // Two messages from a new party at the same moment: the second finds what the first created.
+      if (!isDuplicate(e) || attempt === 5) throw e;
+    }
+  }
+}
+
+async function findOrCreate({ phone, waUserId, name }: Known): Promise<ContactDoc> {
+  const byPhone = phone ? await Contact.findOne({ phone }) : null;
+  const byId = waUserId ? await Contact.findOne({ waUserId }) : null;
+  if (byPhone && byId && !byPhone._id.equals(byId._id)) await merge(byId, byPhone);
+  const contact = byPhone ?? byId;
+  if (!contact) return Contact.create({ phone, waUserId, name: name ?? "" });
+  if (phone) contact.phone = phone;
+  if (waUserId) contact.waUserId = waUserId;
+  if (name && !contact.name) contact.name = name;
+  return contact.save();
+}
+
+/** The same person was first seen without a phone number. Their messages, and an opt-out above all, move across. */
+async function merge(from: ContactDoc, into: ContactDoc) {
+  await Message.updateMany({ contactId: from._id }, { contactId: into._id });
+  await Alert.updateMany({ contactId: from._id }, { contactId: into._id });
+  await Session.deleteOne({ contactId: from._id });
+  await Contact.deleteOne({ _id: from._id });
+  if (from.optedOut) optOut(into, from.optedOutAt ?? new Date());
+  if (from.lastInboundAt && (!into.lastInboundAt || from.lastInboundAt > into.lastInboundAt)) into.lastInboundAt = from.lastInboundAt;
+}
+
+export function isDuplicate(e: unknown): boolean {
+  return (e as { code?: number } | null)?.code === 11000;
+}
+
+/** Marketing messages must never go to a contact with `optedOut`. Only staff can lift it. */
+export function optOut(contact: ContactDoc, at: Date) {
+  contact.optedOut = true;
+  contact.optedOutAt = at;
+  contact.engagement = "Stop";
+}
+
+export function windowOpen(contact: { lastInboundAt?: Date | null }, now: Date): boolean {
+  return !!contact.lastInboundAt && now.getTime() - contact.lastInboundAt.getTime() < WINDOW_MS;
+}
+
+/** What bots can use as {{words}}. */
+export function fieldsOf(contact: ContactDoc): Record<string, string> {
+  return {
+    ...Object.fromEntries(contact.custom ?? []),
+    name: contact.name,
+    phone: contact.phone ?? "",
+    city: contact.city,
+    salesAgent: contact.salesAgent,
+    engagement: contact.engagement ?? "",
+  };
+}
+
+export function setField(contact: ContactDoc, field: string, value: string, now: Date) {
+  switch (field) {
+    case "phone":
+      return;
+    case "name": case "city": case "salesAgent":
+      contact[field] = value;
+      return;
+    case "engagement": {
+      const level = ENGAGEMENT.find((e) => e === value);
+      if (level === "Stop") optOut(contact, now);
+      else if (level) contact.engagement = level;
+      return;
+    }
+    default:
+      contact.custom.set(field, value);
+  }
+}
+
+/** The person has finished with the chat: bots answer normally again. */
+export async function markDone(contactId: string) {
+  await Contact.updateOne({ _id: contactId }, { handoverUntil: null });
+}
