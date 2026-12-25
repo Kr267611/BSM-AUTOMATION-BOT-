@@ -4,8 +4,9 @@ services:
     name: bsm-automation-bot
     runtime: node
     region: singapore
-    # Not the free plan: that one sleeps, and WhatsApp messages would then be answered late.
-    plan: starter
+    # Enough for building and trying bots. The free plan sleeps when nobody uses it, and then WhatsApp messages are
+    # answered late. Change this to "starter" before real parties write to the bots.
+    plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
