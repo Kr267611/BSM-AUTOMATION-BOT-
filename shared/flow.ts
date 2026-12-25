@@ -272,12 +272,14 @@ function textsOf(box: Box): string[] {
   }
 }
 
-function knownWords(flow: Flow): Set<string> {
+/** Every {{word}} that something fills: the built-in ones and this bot's own. */
+export function knownWords(flow: Flow): Set<string> {
   const known = new Set<string>(BUILT_IN_WORDS);
   for (const b of flow.boxes) {
     if (b.type === "question" || b.type === "counter") known.add(b.data.saveAs.trim());
     if (b.type === "save") known.add(b.data.field.trim());
   }
+  known.delete("");
   return known;
 }
 

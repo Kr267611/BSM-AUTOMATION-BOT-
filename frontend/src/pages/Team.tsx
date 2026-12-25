@@ -1,0 +1,71 @@
+import { useCallback, useState, type FormEvent } from "react";
+import { Pencil, Plus } from "lucide-react";
+import type { Person, Role } from "../../../shared/api.ts";
+import { api } from "../api.ts";
+import { Button, Dialog, ErrorNote, Field, IconButton, Loading, messageOf, phoneText, useLoad } from "../ui.tsx";
+
+const ROLES: Record<Role, string> = {
+  Admin: "Everything, including the team",
+  MIS: "Bots, connections and every chat",
+  Sales: "Only the chats given to them",
+  CRM: "Only the chats given to them",
+};
+
+export function TeamPage() {
+  const { data, error, reload } = useLoad(useCallback(() => api<Person[]>("GET", "/team"), []));
+  const [editing, setEditing] = useState<Person | "new" | null>(null);
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Team</h1><Button look="main" onClick={() => setEditing("new")}><Plus size={17} /> Add person</Button></header>
+      {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
+      {!data ? !error && <Loading /> : (
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Name</th><th>Email</th><th>WhatsApp for alerts</th><th>Role</th><th>Login</th><th><span className="sr">Actions</span></th></tr></thead>
+            <tbody>
+              {data.map((p) => (
+                <tr key={p.id} className={p.active ? "" : "off"}>
+                  <td className="strong">{p.name}</td><td>{p.email}</td><td className="nowrap">{p.phone && phoneText(p.phone)}</td><td>{p.role}</td><td>{p.active ? "Works" : "Switched off"}</td>
+                  <td className="actions"><IconButton label={`Edit ${p.name}`} onClick={() => setEditing(p)}><Pencil size={16} /></IconButton></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing && <PersonDialog person={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
+    </div>
+  );
+}
+
+function PersonDialog({ person, onClose, onSaved }: { person: Person | null; onClose: () => void; onSaved: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [role, setRole] = useState<Role>(person?.role ?? "Sales");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const password = String(form.get("password") ?? "");
+    const fields = { name: form.get("name"), phone: form.get("phone"), role };
+    try {
+      if (person) await api("PATCH", `/team/${person.id}`, { ...fields, active: form.get("active") === "on", ...(password ? { password } : {}) });
+      else await api("POST", "/team", { ...fields, email: form.get("email"), password });
+      onSaved();
+    } catch (err) { setError(messageOf(err)); }
+  }
+  return (
+    <Dialog title={person ? person.name : "Add person"} onClose={onClose}>
+      <form onSubmit={submit}>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <Field label="Name">{(id) => <input id={id} name="name" defaultValue={person?.name} required maxLength={100} />}</Field>
+        {!person && <Field label="Email">{(id) => <input id={id} name="email" type="email" autoComplete="off" required />}</Field>}
+        <Field label="WhatsApp number (optional)" hint="Bots can send alerts here.">{(id) => <input id={id} name="phone" type="tel" defaultValue={person?.phone ?? ""} />}</Field>
+        <Field label="Role" hint={ROLES[role]}>{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>}</Field>
+        <Field label={person ? "New password (optional)" : "First password"} hint="At least 10 characters. They can change it after logging in.">
+          {(id) => <input id={id} name="password" type="text" autoComplete="off" minLength={10} maxLength={72} required={!person} />}
+        </Field>
+        {person && <label className="check"><input type="checkbox" name="active" defaultChecked={person.active} /> Can log in</label>}
+        <Button look="main" type="submit">{person ? "Save changes" : "Add person"}</Button>
+      </form>
+    </Dialog>
+  );
+}

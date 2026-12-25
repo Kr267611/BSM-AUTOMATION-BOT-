@@ -1,0 +1,36 @@
+# Render makes the service from this file. "sync: false" values are asked for in the Render dashboard, never kept here.
+services:
+  - type: web
+    name: bsm-automation-bot
+    runtime: node
+    region: singapore
+    # Not the free plan: that one sleeps, and WhatsApp messages would then be answered late.
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COMBOT_WEBHOOK_SECRET
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: META_ACCESS_TOKEN
+        sync: false
+      - key: META_PHONE_NUMBER_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false

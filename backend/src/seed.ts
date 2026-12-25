@@ -30,8 +30,8 @@ function rediscoverFlow(): Flow {
   ];
   const boxes: Box[] = [
     { id: "start", no: 1, type: "start", position: { x: 40, y: 260 }, data: { match: "exact", rows: replies.map(([button], i) => ({ id: `r${i + 1}`, words: [button] })) } },
-    ...replies.map(([, text], i): Box => ({ id: `reply${i + 1}`, no: i + 2, type: "message", position: { x: i === 4 ? 760 : 420, y: i * 190 }, data: { text } })),
-    { id: "stop", no: 7, type: "save", position: { x: 420, y: 760 }, data: { to: "contact", field: "engagement", value: "Stop" } },
+    ...replies.map(([, text], i): Box => ({ id: `reply${i + 1}`, no: i === 4 ? 7 : i + 2, type: "message", position: { x: i === 4 ? 760 : 420, y: i * 190 }, data: { text } })),
+    { id: "stop", no: 6, type: "save", position: { x: 420, y: 760 }, data: { to: "contact", field: "engagement", value: "Stop" } },
     {
       id: "sheet", no: 8, type: "sheet", position: { x: 1120, y: 320 },
       data: { link: "", tab: "Button taps", columns: [["Date", "{{date}}"], ["Time", "{{time}}"], ["Name", "{{name}}"], ["Phone", "{{phone}}"], ["Button", "{{message}}"]].map(([header, value], i) => ({ id: `c${i + 1}`, header: header!, value: value! })) },
