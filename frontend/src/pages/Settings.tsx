@@ -24,6 +24,7 @@ export function SettingsPage() {
         {meta.missing.length > 0 && <p>Add these to the server's settings, then restart it: {meta.missing.map((m, i) => <span key={m}>{i > 0 && ", "}<code>{m}</code></span>)}.</p>}
         <p>In the Meta app, open WhatsApp, then Configuration. Use this as the callback URL and subscribe to "messages":</p>
         <CopyText text={meta.webhookUrl} label="Meta callback URL" />
+        {meta.verifyToken && <><p>Verify token:</p><CopyText text={meta.verifyToken} label="Meta verify token" /></>}
       </section>
       <section>
         <h2>Messages from com.bot <State on={!!combot.webhookUrl} /></h2>

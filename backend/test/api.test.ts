@@ -267,3 +267,15 @@ test("an alert links to its chat only for people who may open that chat", async 
   const { alerts } = (await api(sales.cookie, "GET", "/api/home")).body;
   assert.deepEqual(alerts.map((a: { contactName: string; contactId: string | null }) => [a.contactName, a.contactId]), [["Other", null], ["Mine", String(mine._id)]]);
 });
+
+test("a secret made by the host still works inside the com.bot address, and Connections shows the verify token", async () => {
+  const made = readEnv({ MONGO_URI: "x", JWT_SECRET: "s".repeat(40), COMBOT_WEBHOOK_SECRET: "ab/cd+ef0123456789012345678901234567890123=" });
+  assert.equal(made.COMBOT_WEBHOOK_SECRET, "abcdef0123456789012345678901234567890123");
+  assert.throws(() => readEnv({ MONGO_URI: "x", JWT_SECRET: "s".repeat(40), COMBOT_WEBHOOK_SECRET: "too/short/after////////////cleaning" }), /at least 24/);
+  const { cookie } = await login("Admin");
+  assert.equal((await api(cookie, "GET", "/api/settings")).body.meta.verifyToken, "verify-me");
+});
+
+test("the app has its own database, also when the MongoDB link names another", () => {
+  assert.equal(readEnv({ MONGO_URI: "mongodb://host/other_app", JWT_SECRET: "s".repeat(40) }).MONGO_DB, "bsm_automation_bot");
+});

@@ -8,7 +8,7 @@ import { googleAccount } from "./services/sheets.ts";
 import { metaSender, noSender } from "./whatsapp/sender.ts";
 
 const env = readEnv();
-await mongoose.connect(env.MONGO_URI);
+await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB });
 await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init()));
 await seed(env);
 

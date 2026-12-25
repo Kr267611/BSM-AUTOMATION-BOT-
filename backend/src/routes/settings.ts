@@ -20,7 +20,7 @@ export function settingsRoutes(env: Env, sheets: Sheets) {
       SheetRow.countDocuments({ status: "waiting" }), SheetRow.countDocuments({ status: "failed" }), SheetRow.findOne(STUCK).sort({ at: -1 }),
     ]);
     const settings: Settings = {
-      meta: { webhookUrl: `${site}/webhooks/meta`, missing: names.filter((n) => !env[n]) },
+      meta: { webhookUrl: `${site}/webhooks/meta`, verifyToken: env.META_VERIFY_TOKEN || null, missing: names.filter((n) => !env[n]) },
       combot: { webhookUrl: env.COMBOT_WEBHOOK_SECRET ? `${site}/webhooks/combot/${env.COMBOT_WEBHOOK_SECRET}` : null },
       google: { email: sheets?.email ?? null },
       rows: { waiting, failed, error: example?.error ?? null },

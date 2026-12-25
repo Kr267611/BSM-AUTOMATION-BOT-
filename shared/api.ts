@@ -30,7 +30,7 @@ export type Home = {
 };
 
 export type Settings = {
-  meta: { webhookUrl: string; missing: string[] };
+  meta: { webhookUrl: string; verifyToken: string | null; missing: string[] };
   combot: { webhookUrl: string | null };
   google: { email: string | null };
   rows: { waiting: number; failed: number; error: string | null };

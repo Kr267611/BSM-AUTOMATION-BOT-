@@ -38,7 +38,8 @@ Open http://localhost:5173 and log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 ## Put it online
 
 `render.yaml` describes the service for [Render](https://render.com): New, then Blueprint, then this repository. Render asks
-for the values; `backend/.env.example` explains each. Any host that runs Node works too:
+for the values; `backend/.env.example` explains each. Only `MONGO_URI`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` are
+needed at first; the rest can stay empty until WhatsApp and Google are connected. Any host that runs Node works too:
 
 ```bash
 npm ci --include=dev && npm run build && npm start

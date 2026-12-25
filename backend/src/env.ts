@@ -5,6 +5,8 @@ const text = z.string().trim().default("");
 const Env = z.object({
   PORT: z.coerce.number().default(4000),
   MONGO_URI: z.string().min(1),
+  /** Always used, whatever database MONGO_URI names: the link may be shared with another app that has its own "users". */
+  MONGO_DB: z.string().regex(/^[\w-]{1,38}$/).default("bsm_automation_bot"),
   JWT_SECRET: z.string().min(32),
   PUBLIC_URL: text,
   NODE_ENV: text,
@@ -16,7 +18,8 @@ const Env = z.object({
   META_VERIFY_TOKEN: text,
   META_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v26.0"),
   META_BASE_URL: z.string().default("https://graph.facebook.com"),
-  COMBOT_WEBHOOK_SECRET: z.string().trim().refine((s) => !s || s.length >= 24, "use at least 24 characters").default(""),
+  // Render makes secrets with / + and =, which do not belong in a web address.
+  COMBOT_WEBHOOK_SECRET: z.string().transform((s) => s.replace(/[^\w-]/g, "")).refine((s) => !s || s.length >= 24, "use at least 24 characters").default(""),
   GOOGLE_SERVICE_ACCOUNT_JSON: text,
 });
 export type Env = z.infer<typeof Env>;
