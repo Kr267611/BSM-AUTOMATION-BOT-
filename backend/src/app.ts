@@ -1,0 +1,45 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import compression from "compression";
+import express from "express";
+import helmet from "helmet";
+import mongoose from "mongoose";
+import type { Env } from "./env.ts";
+import { errorHandler, HttpError } from "./http.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { botRoutes } from "./routes/bots.ts";
+import { chatRoutes, contactRoutes } from "./routes/chats.ts";
+import { homeRoutes } from "./routes/home.ts";
+import { settingsRoutes, type Sheets } from "./routes/settings.ts";
+import { teamRoutes } from "./routes/team.ts";
+import { webhookRoutes } from "./routes/webhooks.ts";
+import type { Deps } from "./services/conversation.ts";
+
+const WEB = path.resolve(import.meta.dirname, "../../frontend/dist");
+
+export function createApp({ env, deps, sheets }: { env: Env; deps: Deps; sheets: Sheets }) {
+  const app = express();
+  // One proxy in front (Render), so that the visitor's own address is used for the login limit.
+  app.set("trust proxy", 1);
+  app.use(helmet());
+
+  app.get("/health", (_req, res) => { res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503); });
+  app.use("/webhooks", webhookRoutes(env, deps));
+
+  app.use(compression());
+  app.use("/api", express.json({ limit: "2mb" }), authRoutes(env)); // everything after this needs a login
+  app.use("/api/bots", botRoutes);
+  app.use("/api/chats", chatRoutes);
+  app.use("/api/contacts", contactRoutes);
+  app.use("/api/home", homeRoutes(deps));
+  app.use("/api/team", teamRoutes);
+  app.use("/api/settings", settingsRoutes(env, sheets));
+  app.use("/api", () => { throw new HttpError(404, "Not found."); });
+
+  if (existsSync(WEB)) {
+    app.use(express.static(WEB, { index: false, setHeaders: (res, file) => { if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader("cache-control", "public, max-age=31536000, immutable"); } }));
+    app.get("/{*page}", (_req, res) => { res.setHeader("cache-control", "no-cache"); res.sendFile(path.join(WEB, "index.html")); });
+  }
+  app.use(errorHandler);
+  return app;
+}

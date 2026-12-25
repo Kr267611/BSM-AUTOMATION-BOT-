@@ -8,7 +8,12 @@ import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
 import type { Sender } from "../whatsapp/sender.ts";
 import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, WINDOW_MS, windowOpen } from "./contacts.ts";
 
-export interface Deps { sender: Sender; now: () => Date }
+export interface Deps {
+  sender: Sender;
+  now: () => Date;
+  /** Our number's ID at Meta. Calls about other numbers on the account are skipped. */
+  phoneNumberId?: string;
+}
 
 /** "Stop promotions" is the text of WhatsApp's own opt-out button. */
 const STOP_WORDS = ["stop", "stop promotions", "unsubscribe"];
