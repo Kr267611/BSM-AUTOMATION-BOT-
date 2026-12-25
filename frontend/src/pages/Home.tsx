@@ -38,7 +38,7 @@ export function HomePage() {
           <ul className="alerts">
             {alerts.map((a) => (
               <li key={a.id}>
-                <div><Link to={`/chats/${a.contactId}`}>{a.contactName}</Link> <time dateTime={a.at}>{when(a.at)}</time><p>{a.text}</p></div>
+                <div>{a.contactId ? <Link to={`/chats/${a.contactId}`}>{a.contactName}</Link> : <strong>{a.contactName}</strong>} <time dateTime={a.at}>{when(a.at)}</time><p>{a.text}</p></div>
                 <Button onClick={() => seen(a.id)}>Done</Button>
               </li>
             ))}

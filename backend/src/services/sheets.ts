@@ -69,6 +69,7 @@ export function googleSheets(auth: Requester): SheetsClient {
 function readable(e: unknown, tab: string): string {
   const { response, message } = e as { response?: { status?: number; data?: { error?: { message?: string } } }; message?: string };
   const reason = response?.data?.error?.message ?? message ?? "Google did not answer";
+  if (/API has not been used|API .*disabled/.test(reason)) return "Switch on the Google Sheets API in the Google Cloud project of the app's Google email";
   if (response?.status === 403) return "No access. Share the sheet with the app's Google email as Editor";
   if (response?.status === 404) return "The sheet was not found. Check its link";
   if (reason.startsWith("Unable to parse range")) return `The sheet has no tab named "${tab}"`;

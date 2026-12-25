@@ -18,7 +18,8 @@ export type ChatMessage = {
 };
 export type Chat = { contact: ContactRow; messages: ChatMessage[] };
 
-export type AlertRow = { id: string; text: string; contactId: string; contactName: string; at: string };
+/** `contactId` is null when this person may not open the chat. */
+export type AlertRow = { id: string; text: string; contactId: string | null; contactName: string; at: string };
 export type Home = {
   today: { received: number; sent: number; failed: number };
   /** Last 7 days. */

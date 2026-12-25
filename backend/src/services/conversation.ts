@@ -26,7 +26,16 @@ export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
 
     const before = contact.lastInboundAt ?? null;
     if (!before || e.at > before) contact.lastInboundAt = e.at;
-    if (deps.now().getTime() - e.at.getTime() < WINDOW_MS) await answer(contact, e, before, deps);
+    let replied = false;
+    const watched: Deps = { ...deps, sender: { ...deps.sender, send: async (to, out) => { const done = await deps.sender.send(to, out); replied = true; return done; } } };
+    try {
+      if (deps.now().getTime() - e.at.getTime() < WINDOW_MS) await answer(contact, e, before, watched);
+    } catch (error) {
+      // The call is tried again later. Once a reply has gone out, that would send it a second time.
+      if (replied) await Message.updateOne({ _id: message._id }, { handled: true });
+      console.error("bot", error);
+      throw error;
+    }
 
     await touch(contact, e.said.text || "(photo, voice note or file)", e.at);
     await Message.updateOne({ _id: message._id }, { handled: true });
@@ -114,7 +123,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
     async addSheetRow(row) { await SheetRow.create(row); },
     async alert({ userIds, text }) {
       for (const user of await User.find({ _id: { $in: userIds }, active: true })) {
-        await Alert.create({ userId: user._id, contactId: contact._id, text, at: deps.now() });
+        await Alert.create({ userId: user._id, contactId: contact._id, text: text.trim() || "(no text)", at: deps.now() });
         // Free text reaches a team member only if they wrote to this number within 24 hours. The app shows every alert.
         const theirs = user.phone ? await Contact.findOne({ phone: user.phone }) : null;
         if (theirs && windowOpen(theirs, deps.now())) await sendOut(theirs, { text }, botId, deps);

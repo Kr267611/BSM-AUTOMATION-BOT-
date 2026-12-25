@@ -38,7 +38,7 @@ export function settingsRoutes(env: Env, sheets: Sheets) {
     const { link, tab } = read(z.object({ link: z.string(), tab: z.string().trim().min(1, "write the tab's name") }), req.body);
     const id = sheetIdFrom(link);
     if (!id) throw new HttpError(400, "This is not a Google Sheet link.");
-    if (!sheets) throw new HttpError(409, "Google Sheets is not set up yet. See Settings.");
+    if (!sheets) throw new HttpError(409, "Google Sheets is not set up yet. See Connections.");
     try {
       res.json({ headers: (await sheets.client.headers(id, tab)).filter((h) => h.trim()) });
     } catch (e) {

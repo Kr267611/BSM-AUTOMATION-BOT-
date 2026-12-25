@@ -2,7 +2,7 @@
   "name": "bsm-automation-bot",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": ">=22.18 <25" },
   "workspaces": ["backend", "frontend"],
   "scripts": {
     "dev:api": "npm run dev -w backend",

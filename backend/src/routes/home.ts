@@ -17,7 +17,9 @@ export function homeRoutes(deps: Deps) {
     const now = Date.now();
     const midnight = new Date(Math.floor((now + INDIA) / DAY) * DAY - INDIA);
     const all = seesAll(user);
-    const mine = all ? {} : { contactId: { $in: await Contact.find(visibleTo(user)).distinct("_id") } };
+    const visible = all ? null : await Contact.find(visibleTo(user)).distinct("_id");
+    const mine = visible ? { contactId: { $in: visible } } : {};
+    const mayOpen = (id: string) => !visible || visible.some((v) => String(v) === id);
 
     const count = (filter: object) => Message.countDocuments({ ...mine, at: { $gte: midnight }, ...filter });
     const [received, sent, failed, taps, alerts] = await Promise.all([
@@ -41,7 +43,7 @@ export function homeRoutes(deps: Deps) {
     const home: Home = {
       today: { received, sent, failed },
       taps: taps.map((t) => ({ text: t._id, count: t.count, people: t.people.length })),
-      alerts: alerts.map((a) => ({ id: String(a._id), text: a.text, contactId: String(a.contactId?._id ?? ""), contactName: a.contactId?.name || a.contactId?.phone || "Unknown", at: a.at.toISOString() })),
+      alerts: alerts.map((a) => ({ id: String(a._id), text: a.text, contactId: a.contactId && mayOpen(String(a.contactId._id)) ? String(a.contactId._id) : null, contactName: a.contactId?.name || a.contactId?.phone || "Unknown", at: a.at.toISOString() })),
       system,
     };
     res.json(home);

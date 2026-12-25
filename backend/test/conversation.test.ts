@@ -235,3 +235,23 @@ test("a late 'delivered' does not overwrite 'read'", async () => {
   assert.equal(await status("delivered"), "read");
   await handleStatus({ type: "status", id: "unknown", status: "read", error: null });
 });
+
+test("an alert whose values are all empty still arrives, and the party gets one reply", async () => {
+  const user = await User.create({ name: "Agent", email: "agent@example.com", role: "Sales", passwordHash: "x" });
+  await live("Alert", flow([start("help"), box("m", "message", { text: "Noted" }), box("a", "alert", { userIds: [String(user._id)], text: "{{city}}" })], "start/row:r1>m", "m>a"));
+  const { deps, texts } = fakes();
+  await handleMessage(text("help"), deps);
+  assert.deepEqual(texts(), ["Noted"]);
+  assert.equal((await Alert.findOne())!.text, "(no text)");
+});
+
+test("an error after a reply does not make the bot repeat the reply", async (t) => {
+  await live("Taps", taps());
+  const { deps, texts } = fakes();
+  const broken = t.mock.method(SheetRow, "create", () => Promise.reject(new Error("database is away")));
+  const message = tap("Call owner");
+  await assert.rejects(handleMessage(message, deps), /database is away/);
+  broken.mock.restore();
+  await handleMessage(message, deps);
+  assert.equal(texts().length, 1);
+});

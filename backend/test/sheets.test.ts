@@ -82,6 +82,8 @@ test("Google calls: plain text, quoted tab name, readable errors", async () => {
   const error = (status: number, message: string) => Object.assign(new Error("x"), { response: { status, data: { error: { message } } } });
   answer = error(403, "The caller does not have permission");
   await assert.rejects(client.headers("ID", "Taps"), /Share the sheet/);
+  answer = error(403, "Google Sheets API has not been used in project 123 before or it is disabled. Enable it by visiting ...");
+  await assert.rejects(client.headers("ID", "Taps"), /Switch on the Google Sheets API/);
   answer = error(404, "Requested entity was not found.");
   await assert.rejects(client.headers("ID", "Taps"), /not found/);
   answer = error(400, "Unable to parse range: 'Taps'!1:1");

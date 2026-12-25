@@ -258,3 +258,12 @@ test("first start makes one Admin and the Rediscover bot, switched off, and does
   await seed(env);
   assert.equal(await Bot.countDocuments(), 0);
 });
+
+test("an alert links to its chat only for people who may open that chat", async () => {
+  const sales = await login("Sales");
+  const mine = await Contact.create({ phone: "919800000001", name: "Mine", assignedTo: sales.id });
+  const other = await Contact.create({ phone: "919800000002", name: "Other" });
+  await Alert.create({ userId: sales.id, contactId: mine._id, text: "a", at: new Date(1) }, { userId: sales.id, contactId: other._id, text: "b", at: new Date(2) });
+  const { alerts } = (await api(sales.cookie, "GET", "/api/home")).body;
+  assert.deepEqual(alerts.map((a: { contactName: string; contactId: string | null }) => [a.contactName, a.contactId]), [["Other", null], ["Mine", String(mine._id)]]);
+});
