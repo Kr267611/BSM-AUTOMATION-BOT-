@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { ContactPage, ContactRow } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { canBuild, useMe } from "../session.ts";
-import { Button, Dialog, Empty, ErrorNote, Loading, messageOf, phoneText, SearchBox, useLoad, when } from "../ui.tsx";
+import { Button, Dialog, Empty, ErrorNote, Initials, Loading, messageOf, phoneText, SearchBox, useLoad, when } from "../ui.tsx";
 
 export function ContactsPage() {
   const me = useMe();
@@ -31,7 +31,7 @@ export function ContactsPage() {
             <tbody>
               {data.items.map((c) => (
                 <tr key={c.id}>
-                  <td><Link className="strong" to={`/chats/${c.id}`}>{c.name || "No name"}</Link></td>
+                  <td><span className="who"><Initials name={c.name} /><Link className="strong" to={`/chats/${c.id}`}>{c.name || "No name"}</Link></span></td>
                   <td className="nowrap">{phoneText(c.phone)}</td>
                   <td>{c.city}</td>
                   <td>{c.engagement && <span className={`badge badge-${c.engagement}`}>{c.engagement}</span>}</td>

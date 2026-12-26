@@ -5,10 +5,12 @@ import { HttpError } from "../http.ts";
 import { Bot, Session, type BotDoc, type UserDoc } from "../models.ts";
 
 const startOf = (flow: Flow) => flow.boxes.find((b) => b.type === "start");
-const wordsOf = (flow: Flow) => startOf(flow)?.data.rows.flatMap((r) => r.words).filter((w) => w.trim()) ?? [];
+const rowsOf = (flow: Flow) => startOf(flow)?.data.rows.map((r) => r.words.filter((w) => w.trim())) ?? [];
+const wordsOf = (flow: Flow) => rowsOf(flow).flat();
 
 export const botRow = (b: BotDoc): BotRow => ({
-  id: String(b._id), name: b.name, active: b.active, match: startOf(b.flow)?.data.match ?? "exact", starts: wordsOf(b.flow),
+  id: String(b._id), name: b.name, active: b.active, match: startOf(b.flow)?.data.match ?? "exact", starts: rowsOf(b.flow),
+  uses: [...new Set(b.flow.boxes.map((x) => x.type))].filter((t) => t !== "start"),
   errors: validateFlow(b.flow).filter((p) => p.level === "error").length, updatedAt: b.updatedAt.toISOString(),
 });
 export const botFull = (b: BotDoc): BotFull => ({ id: String(b._id), name: b.name, active: b.active, flow: b.flow, version: b.version });
@@ -17,6 +19,15 @@ export async function findBot(id: string): Promise<BotDoc> {
   const bot = await Bot.findById(id);
   if (!bot) throw new HttpError(404, "This bot no longer exists.");
   return bot;
+}
+
+/** The start row of every word, so that a button can have the same colour everywhere. Bots that are on come first. */
+export async function rowsOfWords(): Promise<Map<string, number>> {
+  const rows = new Map<string, number>();
+  for (const bot of await Bot.find().sort({ active: -1, updatedAt: -1 })) {
+    rowsOf(bot.flow).forEach((words, row) => { for (const w of words.map(normalise)) if (!rows.has(w)) rows.set(w, row); });
+  }
+  return rows;
 }
 
 export function emptyFlow(): Flow {

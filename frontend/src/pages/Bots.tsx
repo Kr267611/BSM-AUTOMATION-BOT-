@@ -1,11 +1,14 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Copy, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Plus, Trash2 } from "lucide-react";
 import type { BotFull, BotRow } from "../../../shared/api.ts";
+import { BOX_NAMES } from "../../../shared/flow.ts";
 import { api, ApiFailure } from "../api.ts";
+import { BOX_INFO } from "../builder/boxInfo.ts";
+import { silk, Swatch } from "../cloth.tsx";
 import { Button, Dialog, Empty, ErrorNote, Field, IconButton, Loading, messageOf, plural, Toggle, useLoad, when } from "../ui.tsx";
 
-const STARTS_ON = { exact: "Exactly", contains: "Contains", firstOfDay: "First message of the day" };
+const STARTS_ON = { exact: "When a party taps or writes", contains: "When a message has the word", firstOfDay: "When a party writes for the first time that day" };
 
 export function BotsPage() {
   const { data, error, reload } = useLoad(useCallback(() => api<BotRow[]>("GET", "/bots"), []));
@@ -32,25 +35,9 @@ export function BotsPage() {
       {!data ? !error && <Loading /> : data.length === 0 ? (
         <Empty title="No bots yet"><p>A bot answers when a party taps a button or writes certain words.</p><Button look="main" onClick={() => setAdding(true)}>Make the first bot</Button></Empty>
       ) : (
-        <div className="scroll">
-          <table>
-            <thead><tr><th>On</th><th>Name</th><th>Starts on</th><th>Changed</th><th><span className="sr">Actions</span></th></tr></thead>
-            <tbody>
-              {data.map((b) => (
-                <tr key={b.id}>
-                  <td><Toggle on={b.active} busy={busy === b.id} label={`${b.name} is ${b.active ? "on" : "off"}`} onChange={(active) => run(b, () => api("POST", `/bots/${b.id}/active`, { active }))} /></td>
-                  <td><Link className="strong" to={`/bots/${b.id}`}>{b.name}</Link>{b.errors > 0 && <div className="bad small">{plural(b.errors, "thing")} to fix before it can be on</div>}</td>
-                  <td>{STARTS_ON[b.match]}{b.match !== "firstOfDay" && <div className="tags">{b.starts.slice(0, 6).map((s) => <span key={s}>{s}</span>)}{b.starts.length > 6 && <span>+{b.starts.length - 6}</span>}</div>}</td>
-                  <td className="nowrap">{when(b.updatedAt)}</td>
-                  <td className="nowrap actions">
-                    <IconButton label={`Copy ${b.name}`} disabled={busy === b.id} onClick={() => run(b, () => api("POST", `/bots/${b.id}/copy`))}><Copy size={17} /></IconButton>
-                    <IconButton label={`Delete ${b.name}`} disabled={busy === b.id} onClick={() => setRemoving(b)}><Trash2 size={17} /></IconButton>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="samples">
+          {data.map((b) => <Sample key={b.id} bot={b} busy={busy === b.id} onRun={(action) => run(b, action)} onDelete={() => setRemoving(b)} />)}
+        </ul>
       )}
       {adding && <NewBot onClose={() => setAdding(false)} />}
       {removing && (
@@ -60,6 +47,36 @@ export function BotsPage() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** One bot, shown as in a mill's sample book: a swatch woven from its lines, and what it does. */
+function Sample({ bot, busy, onRun, onDelete }: { bot: BotRow; busy: boolean; onRun: (action: () => Promise<unknown>) => void; onDelete: () => void }) {
+  const rows = bot.match === "firstOfDay" ? [] : bot.starts;
+  return (
+    <li className="sample">
+      <Link to={`/bots/${bot.id}`} tabIndex={-1} aria-hidden><Swatch colours={bot.match === "firstOfDay" ? [silk(0)] : rows.map((_, i) => silk(i))} /></Link>
+      <div className="sample-about">
+        <h2><Link to={`/bots/${bot.id}`}>{bot.name}</Link></h2>
+        <p className="muted">{STARTS_ON[bot.match]}{rows.length > 0 && ":"}</p>
+        {rows.length > 0 && (
+          <ul className="sample-words">
+            {rows.slice(0, 8).map((words, i) => <li key={i} style={{ "--colour": silk(i) } as CSSProperties}><span className="dyed" />{words.join(", ") || <em>no words yet</em>}</li>)}
+            {rows.length > 8 && <li>and {rows.length - 8} more</li>}
+          </ul>
+        )}
+        {bot.uses.length > 0 && <ul className="sample-uses" aria-label="What it does">{bot.uses.map((t) => { const Icon = BOX_INFO[t].icon; return <li key={t}><Icon size={16} aria-hidden />{BOX_NAMES[t]}</li>; })}</ul>}
+        {bot.errors > 0 && <p className="bad"><CircleAlert size={16} aria-hidden /> {plural(bot.errors, "thing")} to fix before it can be on</p>}
+      </div>
+      <div className="sample-side">
+        <span className="live">{bot.active ? "On" : "Off"}<Toggle on={bot.active} busy={busy} label={`${bot.name} is ${bot.active ? "on" : "off"}`} onChange={(active) => onRun(() => api("POST", `/bots/${bot.id}/active`, { active }))} /></span>
+        <p className="muted small">Changed {when(bot.updatedAt)}</p>
+        <div className="row tight">
+          <IconButton label={`Copy ${bot.name}`} disabled={busy} onClick={() => onRun(() => api("POST", `/bots/${bot.id}/copy`))}><Copy size={18} /></IconButton>
+          <IconButton label={`Delete ${bot.name}`} disabled={busy} onClick={onDelete}><Trash2 size={18} /></IconButton>
+        </div>
+      </div>
+    </li>
   );
 }
 

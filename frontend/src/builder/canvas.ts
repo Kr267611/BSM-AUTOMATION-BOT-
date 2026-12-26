@@ -57,6 +57,8 @@ export interface CanvasTools {
   people: PersonName[];
   titleOf: (id: string) => string | null;
   connected: Set<string>;
+  /** The colour of the thread that runs through each box. */
+  dyes: Map<string, string>;
   addAfter: (from: From, at: { x: number; y: number }) => void;
   copy: (id: string) => void;
   remove: (id: string) => void;

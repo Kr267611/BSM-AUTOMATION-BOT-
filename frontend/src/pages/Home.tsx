@@ -1,8 +1,10 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import type { Home } from "../../../shared/api.ts";
+import { Check } from "lucide-react";
+import type { AlertRow, Home } from "../../../shared/api.ts";
 import { api } from "../api.ts";
-import { Button, ErrorNote, Loading, plural, useLoad, when } from "../ui.tsx";
+import { silk, Stripes, UNDYED } from "../cloth.tsx";
+import { Button, ErrorNote, Initials, Loading, plural, useLoad, when } from "../ui.tsx";
 
 export function HomePage() {
   const { data, error, reload, setData } = useLoad(useCallback(() => api<Home>("GET", "/home"), []));
@@ -17,12 +19,11 @@ export function HomePage() {
   if (!data) return <Loading />;
   const { today, taps, alerts, system } = data;
   return (
-    <div className="page">
-      <h1>Home</h1>
-      <p className="lead">
-        Today: {plural(today.received, "message")} received, {plural(today.sent, "reply", "replies")} sent
-        {today.failed > 0 && <>, <strong className="bad">{today.failed} failed</strong></>}.
-      </p>
+    <div className="page home">
+      <header>
+        <h1>{today.received + today.sent === 0 ? "No messages yet today" : `${plural(today.received, "message")} in, ${plural(today.sent, "reply", "replies")} out today`}</h1>
+        {today.failed > 0 && <p className="bad strong">{plural(today.failed, "reply", "replies")} could not be sent today. Open the chat to see why.</p>}
+      </header>
 
       {system && (
         <div className="stack">
@@ -32,29 +33,90 @@ export function HomePage() {
         </div>
       )}
 
-      <section>
-        <h2>For you</h2>
-        {alerts.length === 0 ? <p className="muted">Nothing is waiting for you.</p> : (
-          <ul className="alerts">
-            {alerts.map((a) => (
-              <li key={a.id}>
-                <div>{a.contactId ? <Link to={`/chats/${a.contactId}`}>{a.contactName}</Link> : <strong>{a.contactName}</strong>} <time dateTime={a.at}>{when(a.at)}</time><p>{a.text}</p></div>
-                <Button onClick={() => seen(a.id)}>Done</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Week taps={taps} />
 
       <section>
-        <h2>Button taps in the last 7 days</h2>
-        {taps.length === 0 ? <p className="muted">No taps yet. They appear here as soon as a party taps a button.</p> : (
-          <table className="narrow">
-            <thead><tr><th>Button</th><th className="num">Taps</th><th className="num">People</th></tr></thead>
-            <tbody>{taps.map((t) => <tr key={t.text}><td>{t.text}</td><td className="num">{t.count}</td><td className="num">{t.people}</td></tr>)}</tbody>
-          </table>
-        )}
+        <h2>For you</h2>
+        {alerts.length === 0 ? <p className="muted">Nothing is waiting for you. When a bot hands you a party, it shows up here.</p> : <Alerts list={alerts} onSeen={seen} />}
       </section>
     </div>
+  );
+}
+
+/** The week's button taps as one woven cloth: the wider the stripe, the more taps. */
+function Week({ taps }: { taps: Home["taps"] }) {
+  const [over, setOver] = useState<string | null>(null);
+  const top = taps.slice(0, 5);
+  const rest = taps.slice(5).reduce((n, t) => n + t.count, 0);
+  const colours = dyeTaps(top);
+  const colourOf = (text: string) => colours.get(text) ?? UNDYED;
+  const total = taps.reduce((n, t) => n + t.count, 0);
+  const at = top.findIndex((t) => t.text === over);
+  const hover = (text: string | null) => ({ onPointerEnter: () => setOver(text), onPointerLeave: () => setOver(null) });
+
+  if (!taps.length) return (
+    <section>
+      <h2>What parties tapped in the last 7 days</h2>
+      <div className="loom" aria-hidden />
+      <p className="muted">No taps yet. Once parties tap your buttons, the week's cloth is woven here.</p>
+    </section>
+  );
+  return (
+    <section>
+      <h2>What parties tapped in the last 7 days</h2>
+      <div className="week">
+        <div className="cloth" role="img" aria-label={`Cloth with a stripe for each button. ${taps.map((t) => `${t.text}: ${plural(t.count, "tap")}`).join(", ")}.`}>
+          <Stripes parts={[...top.map((t) => ({ colour: colourOf(t.text), width: t.count })), ...(rest ? [{ colour: UNDYED, width: rest }] : [])]} />
+        </div>
+        <div className="week-over" aria-hidden>
+          {top.map((t) => <i key={t.text} style={{ flexGrow: t.count }} {...hover(t.text)} />)}
+          {rest > 0 && <i style={{ flexGrow: rest }} />}
+        </div>
+        {at >= 0 && (
+          <p className="tip" style={{ left: `${((top.slice(0, at).reduce((n, t) => n + t.count, 0) + top[at]!.count / 2) / total) * 100}%` }}>
+            <strong>{plural(top[at]!.count, "tap")}</strong> {top[at]!.text}
+          </p>
+        )}
+      </div>
+      <table className="week-table">
+        <thead><tr><th>Button</th><th className="num">Taps</th><th className="num">People</th></tr></thead>
+        <tbody>
+          {taps.map((t) => (
+            <tr key={t.text} className={over === t.text ? "over" : ""} {...hover(t.text)}>
+              <td><span className="dyed" style={{ "--colour": colourOf(t.text) } as CSSProperties} />{t.text}</td><td className="num strong">{t.count}</td><td className="num">{t.people}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** A button has the colour that it has in its bot. If that one is taken, or no bot has the button, it gets a free one. */
+function dyeTaps(taps: Home["taps"]): Map<string, string> {
+  const free = new Set([0, 1, 2, 3, 4]);
+  const colours = new Map<string, string>();
+  const give = (text: string, thread: number) => { free.delete(thread); colours.set(text, silk(thread)); };
+  // By name and not by rank, so that a button keeps its colour while its place changes.
+  const names = [...taps].sort((a, b) => a.text.localeCompare(b.text));
+  for (const t of names) if (t.row !== null && free.has(t.row % 5)) give(t.text, t.row % 5);
+  for (const t of names) if (!colours.has(t.text)) give(t.text, [...free][0]!);
+  return colours;
+}
+
+function Alerts({ list, onSeen }: { list: AlertRow[]; onSeen: (id: string) => void }) {
+  return (
+    <ul className="alerts">
+      {list.map((a) => (
+        <li key={a.id}>
+          <Initials name={a.contactName} />
+          <div>
+            <p className="alert-who">{a.contactId ? <Link className="strong" to={`/chats/${a.contactId}`}>{a.contactName}</Link> : <strong>{a.contactName}</strong>} <time dateTime={a.at}>{when(a.at)}</time></p>
+            <p className="alert-text">{a.text}</p>
+          </div>
+          <Button onClick={() => onSeen(a.id)}><Check size={16} aria-hidden /> Done</Button>
+        </li>
+      ))}
+    </ul>
   );
 }

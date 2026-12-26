@@ -53,24 +53,24 @@ function Layout() {
   const inBuilder = pathname.startsWith("/bots/");
   useEffect(() => setOpen(false), [pathname]);
 
-  const items: [path: string, name: string, icon: LucideIcon, show: boolean][] = [
-    ["/", "Home", House, true],
-    ["/chats", "Chats", MessagesSquare, true],
-    ["/contacts", "Contacts", Contact, true],
-    ["/bots", "Bots", Bot, canBuild(me)],
-    ["/settings", "Connections", Plug, canBuild(me)],
-    ["/team", "Team", Users, me.role === "Admin"],
+  const groups: [path: string, name: string, icon: LucideIcon, show: boolean][][] = [
+    [["/", "Home", House, true]],
+    [["/chats", "Chats", MessagesSquare, true], ["/contacts", "Contacts", Contact, true]],
+    [["/bots", "Bots", Bot, canBuild(me)]],
+    [["/settings", "Connections", Plug, canBuild(me)], ["/team", "Team", Users, me.role === "Admin"]],
   ];
   return (
     <div className={`app ${inBuilder ? "app-builder" : ""} ${open ? "menu-open" : ""}`}>
       <IconButton label="Menu" className="menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={20} /></IconButton>
       <nav className="side" aria-label="Main">
-        <div className="brand"><img src="/icon.svg" alt="" width={30} height={30} /><span>BSM Automation</span></div>
-        {items.filter((i) => i[3]).map(([path, name, Icon]) => (
-          <NavLink key={path} to={path} end={path === "/"} title={name}><Icon size={18} aria-hidden /><span>{name}</span></NavLink>
+        <div className="brand"><img src="/icon.svg" alt="" width={36} height={36} /><span>BSM Automation</span></div>
+        {groups.map((g) => g.filter((i) => i[3])).filter((g) => g.length).map((g) => (
+          <div key={g[0]![0]} className="side-group">
+            {g.map(([path, name, Icon]) => <NavLink key={path} to={path} end={path === "/"} title={name}><Icon size={20} aria-hidden /><span>{name}</span></NavLink>)}
+          </div>
         ))}
         <div className="side-me">
-          <p><strong>{me.name}</strong><br />{me.role}</p>
+          <p><strong>{me.name}</strong><br />{me.role === me.name ? "" : me.role}</p>
           <div>
             <IconButton label="Change password" onClick={() => setChanging(true)}><KeyRound size={17} /></IconButton>
             <IconButton label="Log out" onClick={logOut}><LogOut size={17} /></IconButton>

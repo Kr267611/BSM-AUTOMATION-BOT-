@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Pencil, Plus } from "lucide-react";
 import type { Person, Role } from "../../../shared/api.ts";
 import { api } from "../api.ts";
-import { Button, Dialog, ErrorNote, Field, IconButton, Loading, messageOf, phoneText, useLoad } from "../ui.tsx";
+import { Button, Dialog, ErrorNote, Field, IconButton, Initials, Loading, messageOf, phoneText, useLoad } from "../ui.tsx";
 
 const ROLES: Record<Role, string> = {
   Admin: "Everything, including the team",
@@ -25,7 +25,7 @@ export function TeamPage() {
             <tbody>
               {data.map((p) => (
                 <tr key={p.id} className={p.active ? "" : "off"}>
-                  <td className="strong">{p.name}</td><td>{p.email}</td><td className="nowrap">{p.phone && phoneText(p.phone)}</td><td>{p.role}</td><td>{p.active ? "Works" : "Switched off"}</td>
+                  <td><span className="who"><Initials name={p.name} /><strong>{p.name}</strong></span></td><td>{p.email}</td><td className="nowrap">{p.phone && phoneText(p.phone)}</td><td>{p.role}<p className="muted small">{ROLES[p.role]}</p></td><td className="nowrap">{p.active ? <span className="badge badge-on">Can log in</span> : <span className="badge">Switched off</span>}</td>
                   <td className="actions"><IconButton label={`Edit ${p.name}`} onClick={() => setEditing(p)}><Pencil size={16} /></IconButton></td>
                 </tr>
               ))}

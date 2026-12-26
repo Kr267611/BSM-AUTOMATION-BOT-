@@ -9,7 +9,7 @@ import { Button, Dialog, ErrorNote, IconButton, Loading, messageOf, plural, Togg
 import { AddMenu } from "./AddMenu.tsx";
 import { BoxCard, ThreadLine } from "./BoxCard.tsx";
 import { BoxForm } from "./BoxForm.tsx";
-import { threadOf } from "./boxInfo.ts";
+import { dye } from "./boxInfo.ts";
 import { Canvas, connect, freeSpot, newBox, newId, nextNo, nodeOf, prune, toFlow, toNodes, toThreads, type BoxNode, type CanvasTools, type From, type Thread } from "./canvas.ts";
 import { TestPhone } from "./TestPhone.tsx";
 
@@ -49,6 +49,7 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
   const flow = useMemo(() => toFlow(nodes, threads), [nodes, threads]);
   const problems = useMemo(() => validateFlow(flow), [flow]);
   const errors = problems.filter((p) => p.level === "error").length;
+  const dyes = useMemo(() => dye(flow), [flow]);
   const dirty = saved !== JSON.stringify([name, flow]);
   const chosen = nodes.filter((n) => n.selected);
   const selected = chosen.length === 1 ? chosen[0]!.data.box : null;
@@ -118,6 +119,7 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
     people,
     titleOf: (id) => { const b = flow.boxes.find((x) => x.id === id); return b ? boxTitle(b) : null; },
     connected: new Set(threads.map((t) => `${t.source}:${t.sourceHandle}`)),
+    dyes: dyes.boxes,
     addAfter: (from, at) => setMenu({ at: menuAt(at.x + 12, at.y - 40), from, position: null }),
     copy: (id) => {
       const n = nodes.find((x) => x.id === id);
@@ -129,12 +131,9 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
       setThreads((all) => all.filter((t) => t.source !== id && t.target !== id));
     },
     cut: (id) => { remember("cut"); setThreads((all) => all.filter((t) => t.id !== id)); },
-  }), [problems, waitingAt, people, flow, threads, nodes, add, remember, setNodes, setThreads]);
+  }), [problems, dyes, waitingAt, people, flow, threads, nodes, add, remember, setNodes, setThreads]);
 
-  const coloured = useMemo(() => threads.map((t): Thread => {
-    const box = flow.boxes.find((b) => b.id === t.source);
-    return { ...t, data: box && threadOf(t.sourceHandle ?? "next", outputsOf(box).findIndex((o) => o.id === t.sourceHandle)) };
-  }), [threads, flow]);
+  const coloured = useMemo(() => threads.map((t): Thread => ({ ...t, data: dyes.lineOf({ ...t, sourceHandle: t.sourceHandle ?? "next" }) })), [threads, dyes]);
 
   function link(from: From, target: string | null) { remember("line"); setThreads((all) => connect(all, from, target)); }
 
@@ -220,7 +219,9 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
             connectOnClick={false} connectionRadius={40} deleteKeyCode={["Delete", "Backspace"]}
             minZoom={0.15} maxZoom={1.6} fitView fitViewOptions={FIT}
           >
-            <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} />
+            {/* Point paper, on which weavers draw a pattern before it goes to the loom. */}
+            <Background id="fine" variant={BackgroundVariant.Lines} gap={16} />
+            <Background id="bold" className="bold" variant={BackgroundVariant.Lines} gap={128} />
             <Controls fitViewOptions={FIT} showInteractive={false} position="bottom-left" />
             {nodes.length > 12 && <MiniMap pannable zoomable position="bottom-right" />}
           </ReactFlow>

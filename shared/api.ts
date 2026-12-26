@@ -1,11 +1,12 @@
 /** What the server answers, for both sides. Dates are ISO texts. */
-import type { Flow, Problem, StartMatch } from "./flow.ts";
+import type { BoxType, Flow, Problem, StartMatch } from "./flow.ts";
 
 export type Role = "Admin" | "MIS" | "Sales" | "CRM";
 export type Person = { id: string; name: string; email: string; phone: string | null; role: Role; active: boolean };
 export type PersonName = { id: string; name: string; role: Role };
 
-export type BotRow = { id: string; name: string; active: boolean; match: StartMatch; starts: string[]; errors: number; updatedAt: string };
+/** `starts`: the words of each row of the start box. `uses`: the kinds of box in the bot. */
+export type BotRow = { id: string; name: string; active: boolean; match: StartMatch; starts: string[][]; uses: BoxType[]; errors: number; updatedAt: string };
 export type BotFull = { id: string; name: string; active: boolean; flow: Flow; version: number };
 
 export type ContactRow = {
@@ -22,8 +23,8 @@ export type Chat = { contact: ContactRow; messages: ChatMessage[] };
 export type AlertRow = { id: string; text: string; contactId: string | null; contactName: string; at: string };
 export type Home = {
   today: { received: number; sent: number; failed: number };
-  /** Last 7 days. */
-  taps: { text: string; count: number; people: number }[];
+  /** Last 7 days. `row`: the row of the start box that this button is in, if a bot has it. */
+  taps: { text: string; count: number; people: number; row: number | null }[];
   alerts: AlertRow[];
   /** Only for Admin and MIS. */
   system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null } | null;

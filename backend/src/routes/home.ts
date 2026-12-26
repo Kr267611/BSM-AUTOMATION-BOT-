@@ -1,7 +1,9 @@
 import { Router } from "express";
 import type { Home } from "../../../shared/api.ts";
+import { normalise } from "../../../shared/words.ts";
 import { idOf, me, seesAll } from "../http.ts";
 import { Alert, Bot, Contact, Message, SheetRow } from "../models.ts";
+import { rowsOfWords } from "../services/bots.ts";
 import type { Deps } from "../services/conversation.ts";
 import { STUCK } from "../services/sheets.ts";
 import { visibleTo } from "./chats.ts";
@@ -22,10 +24,11 @@ export function homeRoutes(deps: Deps) {
     const mayOpen = (id: string) => !visible || visible.some((v) => String(v) === id);
 
     const count = (filter: object) => Message.countDocuments({ ...mine, at: { $gte: midnight }, ...filter });
-    const [received, sent, failed, taps, alerts] = await Promise.all([
+    const [received, sent, failed, rows, taps, alerts] = await Promise.all([
       count({ direction: "in" }),
       count({ direction: "out", status: { $in: ["sent", "delivered", "read"] } }),
       count({ direction: "out", status: "failed" }),
+      rowsOfWords(),
       Message.aggregate<{ _id: string; count: number; people: unknown[] }>([
         { $match: { ...mine, direction: "in", kind: "button", at: { $gte: new Date(now - 7 * DAY) } } },
         { $group: { _id: "$text", count: { $sum: 1 }, people: { $addToSet: "$contactId" } } },
@@ -42,7 +45,7 @@ export function homeRoutes(deps: Deps) {
     }
     const home: Home = {
       today: { received, sent, failed },
-      taps: taps.map((t) => ({ text: t._id, count: t.count, people: t.people.length })),
+      taps: taps.map((t) => ({ text: t._id, count: t.count, people: t.people.length, row: rows.get(normalise(t._id)) ?? null })),
       alerts: alerts.map((a) => ({ id: String(a._id), text: a.text, contactId: a.contactId && mayOpen(String(a.contactId._id)) ? String(a.contactId._id) : null, contactName: a.contactId?.name || a.contactId?.phone || "Unknown", at: a.at.toISOString() })),
       system,
     };

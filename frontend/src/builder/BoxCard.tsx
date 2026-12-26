@@ -23,9 +23,9 @@ export const BoxCard = memo(function BoxCard({ id, data: { box }, selected }: No
   const errors = problems.filter((p) => p.level === "error");
   const Icon = BOX_INFO[box.type].icon;
   return (
-    <div className={`box box-${box.type} ${selected ? "box-selected" : ""} ${errors.length ? "box-wrong" : ""} ${tools.waitingAt === id ? "box-waiting" : ""}`}>
+    <div className={`box box-${box.type} ${selected ? "box-selected" : ""} ${errors.length ? "box-wrong" : ""} ${tools.waitingAt === id ? "box-waiting" : ""}`} style={{ "--colour": tools.dyes.get(id) } as CSSProperties}>
       <div className="box-head">
-        <Icon size={15} aria-hidden /><span>{boxTitle(box)}</span>
+        <i><Icon size={16} aria-hidden /></i><span>{boxTitle(box)}</span>
         {problems.length > 0 && <CircleAlert size={15} className={errors.length ? "bad" : "warn"} aria-label={problems.map((p) => p.text).join(" ")}><title>{problems.map((p) => p.text).join("\n")}</title></CircleAlert>}
       </div>
       {box.type !== "start" && (
@@ -62,9 +62,10 @@ function Body({ box }: { box: Box }) {
 function Dot({ box, output, index }: { box: Box; output: { id: string; label: string }; index: number }) {
   const { connected, addAfter } = useCanvas();
   const free = !connected.has(`${box.id}:${output.id}`);
-  const { colour } = threadOf(output.id, index);
+  // "Next" takes the colour that runs through the box.
+  const colour = output.id === "next" && box.type !== "start" ? undefined : threadOf(output.id, index).colour;
   return (
-    <Handle type="source" id={output.id} position={Position.Right} className={`dot-out ${free ? "dot-free" : ""}`} style={{ "--colour": colour } as CSSProperties}
+    <Handle type="source" id={output.id} position={Position.Right} className={`dot-out ${free ? "dot-free" : ""}`} style={colour ? { "--colour": colour } as CSSProperties : undefined}
       title={free ? "Click to add the next box, or drag to a box" : "Drag to another box to move this line"}
       onClick={(e) => { if (free) addAfter({ source: box.id, sourceHandle: output.id }, { x: e.clientX, y: e.clientY }); }} />
   );

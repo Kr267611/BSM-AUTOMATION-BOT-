@@ -1,5 +1,6 @@
 import { Bell, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Sheet, Split, type LucideIcon } from "lucide-react";
-import type { Box, BoxType } from "../../../shared/flow.ts";
+import { outputsOf, type Box, type BoxType, type Flow, type Line } from "../../../shared/flow.ts";
+import { silk } from "../cloth.tsx";
 
 export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
   start: { icon: Play, about: "What sets this bot off" },
@@ -17,12 +18,38 @@ export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
 /** The contact's own fields, as people know them. */
 export const CONTACT_FIELDS: Record<string, string> = { engagement: "Engagement", name: "Name", city: "City", salesAgent: "Sales agent" };
 
-const THREADS = ["--thread-1", "--thread-2", "--thread-3", "--thread-4", "--thread-5"];
+const PLAIN = "var(--thread-plain)";
 
-/** Each output has its own thread colour, so that a line can be followed across the canvas. */
+/** Each answer has its own silk, so that a line can be followed across the canvas. */
 export function threadOf(output: string, index: number): { colour: string; fallback: boolean } {
   const fallback = output === "noMatch" || output === "noInput" || output === "else";
-  return { colour: fallback ? "var(--thread-off)" : output === "next" ? "var(--thread-next)" : `var(${THREADS[index % THREADS.length]})`, fallback };
+  return { colour: fallback ? "var(--thread-off)" : silk(index), fallback };
+}
+
+/** A thread keeps its colour through the boxes it runs through. Where two colours meet, it goes on plain. */
+export function dye({ boxes, lines }: Flow): { boxes: Map<string, string>; lineOf: (line: Line) => { colour: string; fallback: boolean } } {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const done = new Map<string, string>();
+  const busy = new Set<string>();
+
+  function lineOf(line: Line) {
+    const from = byId.get(line.source);
+    if (!from) return { colour: PLAIN, fallback: false };
+    if (line.sourceHandle === "next" && from.type !== "start") return { colour: boxOf(from.id), fallback: false };
+    return threadOf(line.sourceHandle, outputsOf(from).findIndex((o) => o.id === line.sourceHandle));
+  }
+  function boxOf(id: string): string {
+    const known = done.get(id);
+    if (known) return known;
+    busy.add(id);
+    const colours = new Set(lines.filter((l) => l.target === id && !(l.sourceHandle === "next" && busy.has(l.source))).map((l) => lineOf(l).colour));
+    busy.delete(id);
+    const colour = colours.size === 1 ? [...colours][0]! : PLAIN;
+    done.set(id, colour);
+    return colour;
+  }
+  for (const b of boxes) boxOf(b.id);
+  return { boxes: done, lineOf };
 }
 
 /** One line about boxes that have no text of their own to show. */

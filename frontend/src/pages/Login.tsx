@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Person } from "../../../shared/api.ts";
 import { api } from "../api.ts";
+import { silk, Stripes } from "../cloth.tsx";
 import { Button, ErrorNote, Field, messageOf } from "../ui.tsx";
 
 export function LoginPage({ onLogin }: { onLogin: (me: Person) => void }) {
@@ -20,8 +21,9 @@ export function LoginPage({ onLogin }: { onLogin: (me: Person) => void }) {
   }
   return (
     <div className="login">
+      <div className="cloth login-cloth" aria-hidden><Stripes parts={SAREE} /></div>
       <form onSubmit={submit}>
-        <div className="brand"><img src="/icon.svg" alt="" width={36} height={36} /><span>BSM Automation</span></div>
+        <div className="brand"><img src="/icon.svg" alt="" width={40} height={40} /><span>BSM Automation</span></div>
         <h1>Log in</h1>
         {error && <ErrorNote>{error}</ErrorNote>}
         <Field label="Email">{(id) => <input id={id} name="email" type="email" autoComplete="username" required autoFocus />}</Field>
@@ -29,20 +31,10 @@ export function LoginPage({ onLogin }: { onLogin: (me: Person) => void }) {
         <Button look="main" type="submit" busy={busy}>Log in</Button>
         <p className="hint">No login yet, or forgot the password? Ask your Admin.</p>
       </form>
-      <Threads />
     </div>
   );
 }
 
-/** The app's own picture: one message coming in, and a thread for each answer. */
-function Threads() {
-  const colours = ["--thread-1", "--thread-2", "--thread-3", "--thread-4", "--thread-5"];
-  return (
-    <svg className="threads" viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" aria-hidden>
-      {Array.from({ length: 25 }, (_, i) => {
-        const y = 400 + (i - 12) * 34;
-        return <path key={i} d={`M -20 400 C 240 400, 260 ${y}, 620 ${y}`} style={{ stroke: `var(${colours[i % 5]})` }} />;
-      })}
-    </svg>
-  );
-}
+/** Border, body and border of one cloth: thread number and width. */
+const SAREE = ([[2, 5], [0, 1], [2, 1], [0, 0.4], [1, 11], [0, 0.4], [1, 1.2], [3, 2.4], [1, 1.2], [0, 0.4], [1, 4], [4, 1.4], [0, 2.2], [4, 1.4], [2, 1], [0, 0.4], [2, 7]] as const)
+  .map(([thread, width]) => ({ colour: silk(thread), width }));

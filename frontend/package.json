@@ -8,6 +8,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@fontsource-variable/anek-latin": "^6.0.0",
     "@fontsource/mukta": "^5.3.1",
     "@xyflow/react": "^13.1.0",
     "lucide-react": "^1.96.0",

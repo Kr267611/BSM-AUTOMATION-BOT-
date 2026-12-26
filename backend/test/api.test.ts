@@ -91,7 +91,8 @@ test("bots: create, save, switch on, copy, delete", async () => {
   assert.deepEqual([copy.body.name, copy.body.active], ["Greeting 2 (copy)", false]);
   const list = await api(cookie, "GET", "/api/bots");
   assert.deepEqual(list.body.map((b: { name: string }) => b.name).sort(), ["Greeting 2", "Greeting 2 (copy)"]);
-  assert.deepEqual(list.body[0].starts, ["hi"]);
+  assert.deepEqual(list.body[0].starts, [["hi"]]);
+  assert.deepEqual(list.body[0].uses, ["message"]);
   assert.equal((await api(cookie, "DELETE", url)).status, 204);
   assert.equal((await api(cookie, "GET", url)).status, 404);
   assert.equal((await api(cookie, "GET", "/api/bots/not-an-id")).status, 404);
@@ -196,10 +197,12 @@ test("home shows counts, button taps and my alerts", async () => {
   const at = new Date();
   for (let i = 0; i < 2; i++) await Message.create({ contactId: c._id, direction: "in", kind: "button", text: "Call owner", status: "received", at });
   await Message.create({ contactId: c._id, direction: "out", kind: "text", text: "x", status: "failed", error: "No", at });
+  await Message.create({ contactId: c._id, direction: "in", kind: "button", text: "Old button", status: "received", at });
+  await Bot.create({ name: "Replies", flow: flow([start("Visit", "call OWNER ")]), updatedBy: admin.id });
   const alert = await Alert.create({ userId: admin.id, contactId: c._id, text: "Ravi wants a call" });
   const home = (await api(admin.cookie, "GET", "/api/home")).body;
-  assert.deepEqual(home.today, { received: 2, sent: 0, failed: 1 });
-  assert.deepEqual(home.taps, [{ text: "Call owner", count: 2, people: 1 }]);
+  assert.deepEqual(home.today, { received: 3, sent: 0, failed: 1 });
+  assert.deepEqual(home.taps, [{ text: "Call owner", count: 2, people: 1, row: 1 }, { text: "Old button", count: 1, people: 1, row: null }]);
   assert.equal(home.alerts[0].text, "Ravi wants a call");
   assert.equal((await api(admin.cookie, "POST", `/api/home/alerts/${alert._id}/seen`)).status, 200);
   assert.equal((await api(admin.cookie, "GET", "/api/home")).body.alerts.length, 0);

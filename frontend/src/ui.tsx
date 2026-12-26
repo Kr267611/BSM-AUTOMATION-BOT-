@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { Check, Copy, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { Check, Copy, User, X } from "lucide-react";
+import { silk } from "./cloth.tsx";
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -81,6 +82,13 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       {children}
     </dialog>
   );
+}
+
+/** The first letters of a name, always on the same colour for the same name. */
+export function Initials({ name }: { name: string }) {
+  const letters = name.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? "").join("").toUpperCase();
+  const sum = [...name].reduce((n, c) => n + c.codePointAt(0)!, 0);
+  return <span className="initials" style={{ "--colour": silk(sum) } as CSSProperties} aria-hidden>{letters || <User size={18} />}</span>;
 }
 
 export function CopyText({ text, label }: { text: string; label: string }) {
