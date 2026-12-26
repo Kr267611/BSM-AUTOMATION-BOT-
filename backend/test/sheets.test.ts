@@ -11,7 +11,7 @@ const row = (cells: Record<string, string>, extra = {}) =>
 
 function fake(headers: string[]) {
   const appended: string[][] = [];
-  const client: SheetsClient = { headers: async () => headers, append: async (_id, _tab, r) => { appended.push(r); } };
+  const client: SheetsClient = { headers: async () => headers, append: async (_id, _tab, r) => { appended.push(r); }, rows: async () => [headers] };
   return { client, appended };
 }
 
@@ -79,6 +79,10 @@ test("Google calls: plain text, quoted tab name, readable errors", async () => {
   await client.append("ID", "Taps", ["=1+1"]);
   assert.match(calls[1].url, /:append\?valueInputOption=RAW&insertDataOption=INSERT_ROWS$/);
   assert.deepEqual(calls[1].data, { values: [["=1+1"]] });
+  answer = { data: { values: [["A"], [], [5]] } };
+  assert.deepEqual(await client.rows("ID", "Taps"), [["A"], [], ["5"]]);
+  answer = { data: { values: Array.from({ length: 10_002 }, () => ["x"]) } };
+  await assert.rejects(client.rows("ID", "Taps"), /more than 10000 rows/);
   const error = (status: number, message: string) => Object.assign(new Error("x"), { response: { status, data: { error: { message } } } });
   answer = error(403, "The caller does not have permission");
   await assert.rejects(client.headers("ID", "Taps"), /Share the sheet/);

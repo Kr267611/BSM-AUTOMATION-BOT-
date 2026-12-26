@@ -22,9 +22,11 @@ The menu has six parts, and each page shows its path at the top.
   handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Two bots come ready:
   "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk. *Analytics* shows what each bot did
 - **Automations**: workflows on the same kind of canvas, which run by themselves
-  - They start when another program or a Google Sheet sends data to their address, or when something happens here, such as a
-    closed complaint. Then they check values, work out dates, send approved templates, add sheet rows and alert the team
-  - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days and can go on with a
+  - They start when another program or a Google Sheet sends data to their address, at set times such as every day at 10:00, or
+    when something happens here, such as a closed complaint
+  - They check values, work out dates, send approved templates, add sheet rows and alert the team
+  - They read a Google Sheet and run once for each row that fits, wait for some days or until a date, and call other programs
+  - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days after it ends, and can go on with a
     failed one where it stopped. *Analytics* counts runs and the messages that were delivered and read
 - **Workspace**: the team, what each role may see or change, Google Sheets, and who did what
 
@@ -73,6 +75,8 @@ com.bot. **Workspace**, then **Google Sheets** shows the email to share sheets w
   parties get two replies.
 - WhatsApp allows free text only within 24 hours of the party's last message. Bots answer inside that time by nature.
 - Whoever has the address of a workflow can start it. If it gets into the wrong hands, make a new one in its Start box.
+- Workflows that start at set times or wait need a server that runs at that time. A start that is more than 2 hours late is left
+  out, and Run history says so.
 - A free server that sleeps can miss what others send to it. Use one that is always on before real parties depend on it.
 - Sending through com.bot is not built. Messages from com.bot can come in; replies go out through Meta.
 

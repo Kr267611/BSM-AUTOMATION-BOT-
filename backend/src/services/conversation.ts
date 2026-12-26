@@ -2,7 +2,7 @@
 import type { Flow } from "../../../shared/flow.ts";
 import { normalise } from "../../../shared/words.ts";
 import { pickNext } from "../engine/pick.ts";
-import { notHere, resumeFlow, startFlow, type Ports, type State } from "../engine/run.ts";
+import { NOT_IN_BOTS, resumeFlow, startFlow, type Ports, type State } from "../engine/run.ts";
 import { Bot, Contact, Message, Receiver, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
 import type { Account } from "../whatsapp/account.ts";
 import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
@@ -10,10 +10,12 @@ import type { Sender } from "../whatsapp/sender.ts";
 import { alertTeam } from "./alerts.ts";
 import { addComplaint, nextNumber } from "./complaints.ts";
 import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, touch, WINDOW_MS } from "./contacts.ts";
+import type { Answer, CallRequest } from "./callOut.ts";
 import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
 import { contactData, tell } from "./hooks.ts";
 import { sendText } from "./outbox.ts";
+import type { SheetsClient } from "./sheets.ts";
 
 export interface Deps {
   sender: Sender;
@@ -22,6 +24,10 @@ export interface Deps {
   /** The address of this app, for links in Google Sheets. */
   siteUrl?: string;
   now: () => Date;
+  /** Google Sheets, or nothing while it is not connected. */
+  sheets?: SheetsClient | null;
+  /** Calls another program. Only the tests put something else here. */
+  callOut?: (call: CallRequest) => Promise<Answer>;
   /** Our number's ID at Meta. Calls about other numbers on the account are skipped. */
   phoneNumberId?: string;
 }
@@ -169,7 +175,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
       if (photoId) await keepFile(photoId, deps.account).catch((e) => console.error("complaint photo", e));
       return (await addComplaint(contact, { ...complaint, photoId })).no;
     },
-    sendTemplate: notHere,
+    ...NOT_IN_BOTS,
   };
 }
 

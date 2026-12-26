@@ -1,12 +1,17 @@
 /** Workflows: something happens, and then boxes run one after the other. */
 import type { WorkflowFull, WorkflowRow } from "../../../shared/api.ts";
 import { newBoxData, validateFlow, type BoxData, type Flow, type TemplateInfo } from "../../../shared/flow.ts";
+import { nextTime } from "../../../shared/schedule.ts";
 import { HttpError } from "../http.ts";
 import { Template, Workflow, WorkflowRun, type UserDoc, type WorkflowDoc, type WorkflowRunFields } from "../models.ts";
 import { newSecret } from "./hooks.ts";
 import { templateRow } from "./templates.ts";
 
 export const triggerOf = (flow: Flow): BoxData["trigger"] => flow.boxes.find((b) => b.type === "trigger")?.data ?? newBoxData("trigger");
+export function nextStart(flow: Flow, after: Date): Date | null {
+  const { on, when } = triggerOf(flow);
+  return on === "time" && when ? nextTime(when, after) : null;
+}
 const errorsIn = (flow: Flow, templates: TemplateInfo[]) => validateFlow(flow, templates).filter((p) => p.level === "error");
 const allTemplates = async (): Promise<TemplateInfo[]> => (await Template.find()).map(templateRow);
 
@@ -23,12 +28,18 @@ export async function workflowRows(): Promise<WorkflowRow[]> {
       id: String(w._id), name: w.name, active: w.active, on: w.on, uses: [...new Set(w.flow.boxes.map((b) => b.type))].filter((t) => t !== "trigger"),
       branches: Math.max(1, ...w.flow.boxes.map((b) => (b.type === "check" ? b.data.rules.length : 1))), templates: templates.filter((t) => sent.has(t.id)).map((t) => t.name),
       errors: errorsIn(w.flow, templates).length, updatedAt: w.updatedAt.toISOString(), lastRun: run ? { at: run.at.toISOString(), status: run.status, error: run.error } : null,
+      when: (w.on === "time" && triggerOf(w.flow).when) || null, nextAt: w.nextAt?.toISOString() ?? null,
     };
   });
 }
 
-/** `site`: the address of this app, for people who may see where the workflow is called. */
-export const workflowFull = (w: WorkflowDoc, site: string | null): WorkflowFull => ({ id: String(w._id), name: w.name, active: w.active, flow: w.flow, version: w.version, address: site === null ? null : `${site}/webhooks/workflow/${w.key}` });
+/** `site`: the address of this app, for people who may change workflows. The others see neither the workflow's address nor the keys in its calls. */
+export const workflowFull = (w: WorkflowDoc, site: string | null): WorkflowFull => ({ id: String(w._id), name: w.name, active: w.active, flow: site === null ? withoutKeys(w.flow) : w.flow, version: w.version, address: site === null ? null : `${site}/webhooks/workflow/${w.key}` });
+
+const withoutKeys = (flow: Flow): Flow => ({
+  ...flow,
+  boxes: flow.boxes.map((b) => (b.type === "call" ? { ...b, data: { ...b.data, url: b.data.url.replace(/\?.*/s, "?..."), headers: b.data.headers.map((h) => ({ ...h, value: "..." })) } } : b)),
+});
 
 export async function findWorkflow(id: string): Promise<WorkflowDoc> {
   const workflow = await Workflow.findById(id);
@@ -39,11 +50,14 @@ export async function findWorkflow(id: string): Promise<WorkflowDoc> {
 export const makeWorkflow = (name: string, flow: Flow, by: UserDoc) => Workflow.create({ name, flow, on: triggerOf(flow).on, key: newSecret(), updatedBy: by._id });
 
 export async function saveWorkflow(id: string, change: { name: string; flow: Flow; version: number }, by: UserDoc): Promise<WorkflowDoc> {
-  const { active } = await findWorkflow(id);
+  const { active, flow: before } = await findWorkflow(id);
   if (active) await assertCanBeLive(change.flow);
+  // A start that is due this very moment is kept, unless its time was changed.
+  const start = (flow: Flow) => JSON.stringify([triggerOf(flow).on, triggerOf(flow).when]);
+  const nextAt = active && start(before) !== start(change.flow) ? { nextAt: nextStart(change.flow, new Date()) } : {};
   const saved = await Workflow.findOneAndUpdate(
     { _id: id, version: change.version, active },
-    { $set: { name: change.name, flow: change.flow, on: triggerOf(change.flow).on, updatedBy: by._id }, $inc: { version: 1 } },
+    { $set: { name: change.name, flow: change.flow, on: triggerOf(change.flow).on, updatedBy: by._id, ...nextAt }, $inc: { version: 1 } },
     { returnDocument: "after" },
   );
   if (!saved) throw new HttpError(409, "Someone else changed this workflow while you had it open. Open it again to see their version.");
@@ -54,6 +68,7 @@ export async function switchWorkflow(id: string, active: boolean): Promise<Workf
   const workflow = await findWorkflow(id);
   if (active) await assertCanBeLive(workflow.flow);
   workflow.active = active;
+  workflow.nextAt = active ? nextStart(workflow.flow, new Date()) : null;
   return workflow.save();
 }
 

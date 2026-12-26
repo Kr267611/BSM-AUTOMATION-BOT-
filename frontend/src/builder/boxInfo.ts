@@ -1,5 +1,6 @@
-import { Bell, CalendarClock, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Send, Sheet, Split, Wrench, Zap, type LucideIcon } from "lucide-react";
-import { COMPLAINT_FIELDS, isStart, outputsOf, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
+import { Bell, CalendarClock, CornerUpRight, Globe, Hand, Hash, HelpCircle, Hourglass, MessageSquareText, Play, Save, Send, Sheet, Split, TextSearch, Wrench, Zap, type LucideIcon } from "lucide-react";
+import { clockText } from "../../../shared/schedule.ts";
+import { COMPLAINT_FIELDS, isStart, outputsOf, ruleLabel, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
 import { silk } from "../cloth.tsx";
 
 export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
@@ -17,6 +18,9 @@ export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
   trigger: { icon: Zap, about: "What sets this workflow off" },
   date: { icon: CalendarClock, about: "Work out a date before or after another" },
   template: { icon: Send, about: "Send an approved WhatsApp template" },
+  wait: { icon: Hourglass, about: "Go on after some days, or on a date" },
+  read: { icon: TextSearch, about: "Run once for each row, or look up one" },
+  call: { icon: Globe, about: "Get something from it, or send it data" },
 };
 
 /** The contact's own fields, as people know them. */
@@ -26,7 +30,7 @@ const PLAIN = "var(--thread-plain)";
 
 /** Each answer has its own silk, so that a line can be followed across the canvas. */
 export function threadOf(output: string, index: number): { colour: string; fallback: boolean } {
-  const fallback = output === "noMatch" || output === "noInput" || output === "else" || output === "failed";
+  const fallback = output === "noMatch" || output === "noInput" || output === "else" || output === "failed" || output === "none";
   return { colour: fallback ? "var(--thread-off)" : silk(index), fallback };
 }
 
@@ -68,6 +72,16 @@ export function summaryOf(box: Box, titleOf: (id: string) => string | null, name
     case "complaint": return (Object.entries(COMPLAINT_FIELDS) as [ComplaintField, string][]).filter(([key]) => box.data[key]).map(([key, name]) => `${name} = ${box.data[key]}`).join("\n") || "Nothing to write down yet";
     case "date": return `${box.data.saveAs || "(no name yet)"} = ${box.data.amount} ${box.data.unit} ${box.data.way} ${box.data.value || "now"}`;
     case "template": return `${box.data.templateId ? templateOf(box.data.templateId) ?? "A template that is gone" : "No template chosen yet"}${box.data.to ? `\nto ${box.data.to}` : ""}`;
+    case "wait": {
+      const { how, amount, unit, until, at } = box.data;
+      const clock = at && (how === "until" || unit === "days" || unit === "months") ? `, then at ${clockText(at)}` : "";
+      return `${how === "for" ? `For ${amount} ${amount === 1 ? unit.slice(0, -1) : unit}` : `Until ${until || "(no date yet)"}`}${clock}`;
+    }
+    case "read": {
+      const { tab, take, where } = box.data;
+      return tab || where.length ? `${tab || "(no tab yet)"}: ${take === "each" ? "every row" : "the first row"}${where.map((w, i) => `${i ? " and" : " where"} ${w.column || "(column)"} ${ruleLabel(w)}`).join("")}` : "No sheet yet";
+    }
+    case "call": return box.data.url ? `${box.data.method} ${box.data.url.replace(/^https:\/\//, "").replace(/\?.*/s, "")}` : "No address yet";
     default: return "";
   }
 }

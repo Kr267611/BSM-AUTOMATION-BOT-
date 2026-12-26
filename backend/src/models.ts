@@ -110,6 +110,8 @@ export interface WorkflowFields extends BotFields {
   /** The secret end of the address that other programs call. */
   key: string;
   sample: Sample;
+  /** When it starts next. Only for one that is on and starts by the clock. */
+  nextAt: Date | null;
 }
 const workflowSchema = new Schema<WorkflowFields>({
   name: { type: String, required: true, trim: true },
@@ -118,6 +120,7 @@ const workflowSchema = new Schema<WorkflowFields>({
   on: { type: String, required: true },
   key: { type: String, required: true, unique: true },
   sample: { type: Schema.Types.Mixed, default: null },
+  nextAt: { type: Date, default: null },
   version: { type: Number, default: 1 },
   updatedBy: { type: id, ref: "User", default: null },
 }, { timestamps: true, minimize: false });
@@ -128,19 +131,25 @@ export const Workflow = mongoose.model<WorkflowFields>("Workflow", workflowSchem
 /** One run of a workflow. It waits here first, so that a restart loses nothing. */
 export interface WorkflowRunFields {
   workflowId: Types.ObjectId; contactId: Types.ObjectId | null; status: RunStatus; data: Record<string, string>;
-  /** The box it is at, and the values it has there: a new try goes on from that box. */
+  /** For the run of one row of a sheet: the run that read the sheet, and the number of the row's party. */
+  from: Types.ObjectId | null; phone: string | null;
+  /** The box it is at, and the values it has there: a new try goes on from that box, and so does a run after a "Wait" box. */
   boxId: string | null; vars: Record<string, string>; steps: RunStep[];
-  tries: number; nextTryAt: Date; triedAt: Date | null; error: string | null; at: Date;
+  tries: number; nextTryAt: Date; triedAt: Date | null; error: string | null; at: Date; endedAt: Date | null;
 }
 const workflowRunSchema = new Schema<WorkflowRunFields>({
   workflowId: { type: id, ref: "Workflow", required: true }, contactId: { type: id, ref: "Contact", default: null },
   status: { type: String, enum: ["waiting", "running", "done", "failed"] satisfies RunStatus[], default: "waiting" },
+  from: { type: id, default: null }, phone: { type: String, default: null },
   data: { type: Schema.Types.Mixed, default: {} }, boxId: { type: String, default: null }, vars: { type: Schema.Types.Mixed, default: {} }, steps: { type: Schema.Types.Mixed, default: [] },
-  tries: { type: Number, default: 0 }, nextTryAt: { type: Date, default: Date.now }, triedAt: { type: Date, default: null }, error: { type: String, default: null }, at: { type: Date, default: Date.now },
+  tries: { type: Number, default: 0 }, nextTryAt: { type: Date, default: Date.now }, triedAt: { type: Date, default: null }, error: { type: String, default: null }, at: { type: Date, default: Date.now }, endedAt: { type: Date, default: null },
 }, { minimize: false });
 workflowRunSchema.index({ status: 1, nextTryAt: 1 });
 workflowRunSchema.index({ workflowId: 1, at: -1 });
-workflowRunSchema.index({ at: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
+workflowRunSchema.index({ at: -1 });
+workflowRunSchema.index({ from: 1 }, { partialFilterExpression: { from: { $type: "objectId" } } });
+// Counts from the end, so that a run in a long "Wait" box is not lost.
+workflowRunSchema.index({ endedAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
 export type WorkflowRunDoc = HydratedDocument<WorkflowRunFields>;
 export const WorkflowRun = mongoose.model<WorkflowRunFields>("WorkflowRun", workflowRunSchema);
 

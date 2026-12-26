@@ -39,7 +39,7 @@ export async function runPage(filter: object, page: number): Promise<RunPage> {
     items: found.slice(0, PAGE).map((r) => ({
       id: String(r._id), workflow: { id: String(r.workflowId?._id ?? ""), name: r.workflowId?.name ?? "Deleted workflow" },
       contact: r.contactId && { id: String(r.contactId._id), name: r.contactId.name, phone: r.contactId.phone ?? null },
-      status: r.status, error: r.error, data: r.data, steps: r.steps, at: r.at.toISOString(), nextTryAt: r.status === "waiting" && r.tries ? r.nextTryAt.toISOString() : null,
+      status: r.status, error: r.error, data: r.data, steps: r.steps, at: r.at.toISOString(), nextTryAt: r.status === "waiting" && r.steps.length ? r.nextTryAt.toISOString() : null,
     })),
   };
 }

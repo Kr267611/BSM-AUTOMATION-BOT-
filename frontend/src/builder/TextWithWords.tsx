@@ -19,8 +19,8 @@ export function Words({ label, words, onChange }: { label: string; words: string
 }
 
 /** A text in which values such as {{name}} can be put at the cursor. */
-export function TextWithWords({ label, hideLabel, hint, value, onChange, words, max, rows }: {
-  label: string; hideLabel?: boolean; hint?: string; value: string; onChange: (text: string) => void; words: string[]; max?: number; rows?: number;
+export function TextWithWords({ label, hideLabel, placeholder = "What to write there", hint, value, onChange, words, max, rows }: {
+  label: string; hideLabel?: boolean; /** Only shown without a label. */ placeholder?: string; hint?: string; value: string; onChange: (text: string) => void; words: string[]; max?: number; rows?: number;
 }) {
   const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   function insert(word: string) {
@@ -35,7 +35,7 @@ export function TextWithWords({ label, hideLabel, hint, value, onChange, words, 
     <Field label={label} hint={hint}>
       {(id) => (
         <div className={`with-words ${hideLabel ? "no-label" : ""}`}>
-          <Input ref={ref} id={id} rows={rows} value={value} placeholder={hideLabel ? "What to write there" : undefined} onChange={(e: { target: { value: string } }) => onChange(e.target.value)} />
+          <Input ref={ref} id={id} rows={rows} value={value} placeholder={hideLabel ? placeholder : undefined} onChange={(e: { target: { value: string } }) => onChange(e.target.value)} />
           <div className="under">
             <select aria-label={`Insert a value into ${label}`} value="" onChange={(e) => insert(e.target.value)}>
               <option value="" disabled>Insert a value</option>

@@ -2,6 +2,7 @@
 import type { Access } from "./access.ts";
 import type { FieldDef, Filter } from "./contacts.ts";
 import type { BoxType, Flow, Problem, StartMatch, TriggerOn } from "./flow.ts";
+import type { Schedule } from "./schedule.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "./template.ts";
 
 export type Role = "Admin" | "MIS" | "Sales" | "CRM";
@@ -114,6 +115,8 @@ export type BotStats = {
 export type WorkflowRow = {
   id: string; name: string; active: boolean; on: TriggerOn; uses: BoxType[]; branches: number; templates: string[]; errors: number; updatedAt: string;
   lastRun: { at: string; status: RunStatus; error: string | null } | null;
+  /** Only for one that starts by the clock. `nextAt` is empty while it is off. */
+  when: Schedule | null; nextAt: string | null;
 };
 /** `address`: where another program sends its data. Only for people who may change workflows. */
 export type WorkflowFull = BotFull & { address: string | null };
@@ -124,7 +127,9 @@ export type RunStatus = "waiting" | "running" | "done" | "failed";
 export type RunStep = { boxId: string; title: string; text: string; message?: string };
 export type RunRow = {
   id: string; workflow: { id: string; name: string }; contact: { id: string; name: string; phone: string | null } | null; status: RunStatus; error: string | null;
-  data: Record<string, string>; steps: RunStep[]; at: string; nextTryAt: string | null;
+  data: Record<string, string>; steps: RunStep[]; at: string;
+  /** When a run that waits goes on. It is a new try when there is an error, and else the end of a "Wait" box. */
+  nextTryAt: string | null;
 };
 export type RunPage = { items: RunRow[]; more: boolean };
 export type WorkflowStats = {

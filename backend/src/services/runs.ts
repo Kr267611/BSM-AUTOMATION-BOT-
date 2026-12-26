@@ -1,10 +1,12 @@
 /** Puts runs of workflows in line. workflowRuns.ts works them off. */
 import type { Types } from "mongoose";
 import type { HookEvent } from "../../../shared/api.ts";
-import { Workflow, WorkflowRun } from "../models.ts";
+import { Workflow, WorkflowRun, type WorkflowRunFields } from "../models.ts";
 
-export async function addRuns(workflowId: Types.ObjectId, items: { data: Record<string, string>; contactId?: string | null }[]) {
-  await WorkflowRun.insertMany(items.map(({ data, contactId = null }) => ({ workflowId, contactId, data, vars: data })));
+type NewRun = { data: Record<string, string>; contactId?: string | Types.ObjectId | null } & Partial<Pick<WorkflowRunFields, "vars" | "phone" | "boxId" | "from">>;
+
+export async function addRuns(workflowId: Types.ObjectId, items: NewRun[]) {
+  await WorkflowRun.insertMany(items.map((run) => ({ workflowId, vars: run.data, ...run })));
 }
 
 /** As `contactData` and `complaintData` give it. */

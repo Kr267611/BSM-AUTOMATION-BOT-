@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { HOOK_EVENTS, type HookEvent, type Sample, type WorkflowFull } from "../../../shared/api.ts";
+import { newSchedule } from "../../../shared/schedule.ts";
 import { DATE_STYLES, incomingWords, type BoxData, type DateStyle, type TimeUnit, type TriggerOn } from "../../../shared/flow.ts";
 import { MEDIA_HEADERS, slotsOf } from "../../../shared/template.ts";
 import { api } from "../api.ts";
@@ -12,6 +13,7 @@ import { Button, Confirm, CopyText, ErrorNote, Field, IconButton, useAction, whe
 import type { Props } from "./BoxForm.tsx";
 import { newId } from "./canvas.ts";
 import { TextWithWords } from "./TextWithWords.tsx";
+import { ScheduleForm } from "./TimeForms.tsx";
 
 export function TriggerForm(props: Props<"trigger">) {
   const { data, set } = props;
@@ -19,13 +21,14 @@ export function TriggerForm(props: Props<"trigger">) {
     <>
       <Field label="Starts when">
         {(id) => (
-          <select id={id} value={data.on} onChange={(e) => set({ on: e.target.value as TriggerOn })}>
+          <select id={id} value={data.on} onChange={(e) => set({ on: e.target.value as TriggerOn, ...(e.target.value === "time" && !data.when ? { when: newSchedule() } : {}) })}>
             <option value="webhook">Another program sends data</option>
+            <option value="time">It is a certain time</option>
             <optgroup label="In this app">{(Object.entries(HOOK_EVENTS) as [HookEvent, string][]).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</optgroup>
           </select>
         )}
       </Field>
-      {data.on === "webhook" ? <WebhookForm {...props} /> : (
+      {data.on === "webhook" ? <WebhookForm {...props} /> : data.on === "time" ? <ScheduleForm data={data} set={set} /> : (
         <p className="hint">The boxes work with this party: their name, their number and their other fields.{incomingWords(data).length > 0 && ` Also filled: ${incomingWords(data).map((w) => `{{${w}}}`).join(", ")}.`} What a workflow changes by itself does not start another one.</p>
       )}
     </>

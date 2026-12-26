@@ -2,6 +2,7 @@ import type { Sheets } from "./routes/settings.ts";
 import { runCampaigns } from "./services/campaigns.ts";
 import { endWaits, type Deps } from "./services/conversation.ts";
 import { runHookCalls } from "./services/hooks.ts";
+import { startOnTime } from "./services/schedule.ts";
 import { runSheetRows } from "./services/sheets.ts";
 import { checkPending } from "./services/templates.ts";
 import { retryCalls } from "./services/webhooks.ts";
@@ -27,6 +28,7 @@ export function startJobs(deps: Deps, sheets: Sheets): () => Promise<unknown> {
   every(10, "questions without a reply", () => endWaits(deps));
   every(30, "unfinished webhook calls", () => retryCalls(deps));
   every(5, "campaigns", () => runCampaigns(deps, () => stopped));
+  every(15, "workflows that start by the clock", () => startOnTime(deps));
   every(3, "workflows", () => runWorkflows(deps, () => stopped));
   every(5, "calls to other apps", () => runHookCalls());
   every(300, "templates that wait for Meta", () => checkPending(deps.account));

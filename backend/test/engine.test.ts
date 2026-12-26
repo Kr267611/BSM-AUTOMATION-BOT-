@@ -4,7 +4,7 @@ import { newBoxData, type Flow } from "../../shared/flow.ts";
 import { normalise } from "../../shared/words.ts";
 import { matchStart } from "../src/engine/match.ts";
 import { pickNext } from "../src/engine/pick.ts";
-import { isAnswer, notHere, resumeFlow, startFlow, type Out, type Ports, type Said, type State } from "../src/engine/run.ts";
+import { isAnswer, NOT_IN_BOTS, resumeFlow, startFlow, type Out, type Ports, type Said, type State } from "../src/engine/run.ts";
 import { box, flow, start } from "./helpers.ts";
 
 function fakePorts(fields: Record<string, string> = {}) {
@@ -20,7 +20,7 @@ function fakePorts(fields: Record<string, string> = {}) {
     alert: async (a) => { log.alerts.push(a); },
     handover: async (u) => { log.handover.push(u); },
     addComplaint: async (c) => { log.complaints.push(c); return `C-${log.complaints.length}`; },
-    sendTemplate: notHere,
+    ...NOT_IN_BOTS,
   };
   return { ports, log, texts: () => log.sent.map((s) => s.text) };
 }

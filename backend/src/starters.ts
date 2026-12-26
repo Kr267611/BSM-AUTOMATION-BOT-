@@ -1,5 +1,6 @@
 /** Ready-made bots and workflows. The team changes them on the canvas. */
 import { newBoxData, type Box, type BoxData, type BoxType, type Flow } from "../../shared/flow.ts";
+import { newSchedule } from "../../shared/schedule.ts";
 
 const line = (source: string, sourceHandle: string, target: string) => ({ id: `${source}-${sourceHandle}-${target}`, source, sourceHandle, target });
 
@@ -61,7 +62,7 @@ export function complaintFlow(userId: string): Flow {
 
 const bare = <T extends BoxType>(id: string, no: number, type: T, x: number, y: number, data: Partial<BoxData[T]> = {}) => ({ id, no, type, position: { x, y }, data: { ...newBoxData(type), ...data } }) as unknown as Box;
 
-export const workflowStarters: Record<"empty" | "bands" | "closed", () => Flow> = {
+export const workflowStarters: Record<"empty" | "bands" | "closed" | "reminder", () => Flow> = {
   empty: () => ({ boxes: [bare("start", 1, "trigger", 80, 160)], lines: [] }),
 
   /** Another program sends a score. Each band of scores gets its own template. */
@@ -84,4 +85,20 @@ export const workflowStarters: Record<"empty" | "bands" | "closed", () => Flow> 
     ],
     lines: [line("start", "next", "send"), line("send", "failed", "tell")],
   }),
+
+  /** Every day, each party in a sheet who has not paid gets a template. Two days later the team hears who still has not. */
+  reminder: () => {
+    const columns = ["Name", "Phone", "Amount", "Due date", "Status"];
+    return {
+      boxes: [
+        bare("start", 1, "trigger", 0, 160, { on: "time", when: newSchedule() }),
+        bare("rows", 2, "read", 340, 140, { columns, party: "{{Phone}}", where: [{ id: "w1", column: "Status", op: "not", a: "Paid", b: "" }, { id: "w2", column: "Due date", op: "equals", a: "{{date}}", b: "" }] }),
+        bare("send", 3, "template", 700, 140),
+        bare("wait", 4, "wait", 1060, 140, { amount: 2, at: "10:00" }),
+        bare("again", 5, "read", 1400, 140, { take: "first", columns, where: [{ id: "w1", column: "Phone", op: "equals", a: "{{Phone}}", b: "" }, { id: "w2", column: "Due date", op: "equals", a: "{{Due_date}}", b: "" }, { id: "w3", column: "Status", op: "not", a: "Paid", b: "" }] }),
+        bare("tell", 6, "alert", 1760, 140, { text: "Please call {{Name}} on {{Phone}}: {{Amount}} was due on {{Due_date}} and is still open." }),
+      ],
+      lines: [line("start", "next", "rows"), line("rows", "next", "send"), line("send", "next", "wait"), line("send", "failed", "wait"), line("wait", "next", "again"), line("again", "next", "tell")],
+    };
+  },
 };

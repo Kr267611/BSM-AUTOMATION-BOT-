@@ -1,12 +1,16 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
-import type { ContactSetup, PersonName, Settings, TemplateRow } from "../../../shared/api.ts";
-import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, isStart, kindOf, knownWords, LIMITS, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem, type RuleOp } from "../../../shared/flow.ts";
+import type { ContactSetup, PersonName, TemplateRow } from "../../../shared/api.ts";
+import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, isStart, kindOf, knownWords, LIMITS, needsValue, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
-import { Button, ErrorNote, Field, IconButton, messageOf, useLoad } from "../ui.tsx";
+import { Button, Field, IconButton, useLoad } from "../ui.tsx";
 import { CONTACT_FIELDS } from "./boxInfo.ts";
+import { CallForm } from "./CallForm.tsx";
 import { newId, type From } from "./canvas.ts";
+import { OpSelect } from "./lists.tsx";
+import { ReadForm, SheetForm } from "./SheetForms.tsx";
 import { TextWithWords, Words } from "./TextWithWords.tsx";
+import { WaitForm } from "./TimeForms.tsx";
 import { DateForm, TemplateForm, TriggerForm } from "./WorkflowForms.tsx";
 
 /** What the forms need from outside the drawing. `address`: where a workflow is called; null for people who may not change it. */
@@ -49,7 +53,7 @@ export function BoxForm({ box, flow, problems, tools, onChange, onConnect, onSho
 const FORMS: { [T in BoxType]: (p: Props<T>) => ReactNode } = {
   start: StartForm, message: MessageForm, question: QuestionForm, save: SaveForm, check: CheckForm,
   counter: CounterForm, sheet: SheetForm, goto: GotoForm, alert: AlertForm, handover: HandoverForm, complaint: ComplaintForm,
-  trigger: TriggerForm, date: DateForm, template: TemplateForm,
+  trigger: TriggerForm, date: DateForm, template: TemplateForm, wait: WaitForm, read: ReadForm, call: CallForm,
 };
 
 function StartForm({ data, set }: Props<"start">) {
@@ -181,10 +185,8 @@ function CheckForm({ data, set, words }: Props<"check">) {
         <legend>The first rule that fits is taken</legend>
         {data.rules.map((r, i) => (
           <div key={r.id} className="item item-rule">
-            <select aria-label={`Rule ${i + 1}`} value={r.op} onChange={(e) => rule(r.id, { op: e.target.value as RuleOp })}>
-              <option value="equals">is</option><option value="contains">has the word</option><option value="between">is a number from</option><option value="atLeast">is at least</option><option value="atMost">is at most</option><option value="empty">is empty</option>
-            </select>
-            {r.op !== "empty" && <input aria-label={`Rule ${i + 1} value`} value={r.a} onChange={(e) => rule(r.id, { a: e.target.value })} />}
+            <OpSelect label={`Rule ${i + 1}`} value={r.op} onChange={(op) => rule(r.id, { op })} />
+            {needsValue(r.op) && <input aria-label={`Rule ${i + 1} value`} value={r.a} onChange={(e) => rule(r.id, { a: e.target.value })} />}
             {r.op === "between" && <><span>to</span><input aria-label={`Rule ${i + 1} end`} value={r.b} onChange={(e) => rule(r.id, { b: e.target.value })} /></>}
             <IconButton label={`Remove rule ${i + 1}`} onClick={() => set({ rules: data.rules.filter((x) => x.id !== r.id) })}><X size={16} /></IconButton>
           </div>
@@ -214,45 +216,6 @@ function ComplaintForm({ data, set, words }: Props<"complaint">) {
       <Field label="Text before the number (optional)">{(id) => <input id={id} value={data.prefix} placeholder="C-" onChange={(e) => set({ prefix: e.target.value })} />}</Field>
       <Field label="Digits">{(id) => <input id={id} type="number" min={1} max={10} value={data.digits || ""} onChange={(e) => set({ digits: Number(e.target.value) })} />}</Field>
       <Field label="Keep the number as" hint={data.saveAs ? <>Tell it to the party with {`{{${data.saveAs}}}`}.</> : "A short name such as complaintNo."}>{(id) => <input id={id} value={data.saveAs} onChange={(e) => set({ saveAs: e.target.value })} />}</Field>
-    </>
-  );
-}
-
-function SheetForm({ data, set, words }: Props<"sheet">) {
-  const { data: settings } = useLoad(useCallback(() => api<Settings>("GET", "/settings"), []));
-  const [check, setCheck] = useState<{ busy?: boolean; error?: string; done?: string }>({});
-  const column = (id: string, change: object) => set({ columns: data.columns.map((c) => (c.id === id ? { ...c, ...change } : c)) });
-
-  async function read() {
-    setCheck({ busy: true });
-    try {
-      const { headers } = await api<{ headers: string[] }>("POST", "/settings/sheets/check", { link: data.link, tab: data.tab });
-      const known = new Set(data.columns.map((c) => c.header.trim().toLowerCase()));
-      const fresh = headers.filter((h) => !known.has(h.trim().toLowerCase()));
-      set({ columns: [...data.columns, ...fresh.map((header) => ({ id: newId(), header, value: "" }))] });
-      setCheck({ done: headers.length ? "The headings are below." : "The tab's first row is empty. Write the headings there first." });
-    } catch (e) { setCheck({ error: messageOf(e) }); }
-  }
-  return (
-    <>
-      <Field label="Google Sheet link" hint={settings && (settings.google.email ? <>Share the sheet with <strong>{settings.google.email}</strong> as Editor.</> : "Google Sheets is not connected yet. Rows wait on the server until it is.")}>
-        {(id) => <input id={id} value={data.link} onChange={(e) => set({ link: e.target.value })} />}
-      </Field>
-      <Field label="Tab">{(id) => <input id={id} value={data.tab} placeholder="Sheet1" onChange={(e) => set({ tab: e.target.value })} />}</Field>
-      <Button busy={check.busy} disabled={!data.link || !data.tab} onClick={read}>Read the headings</Button>
-      {check.error && <ErrorNote>{check.error}</ErrorNote>}
-      {check.done && <p className="hint" role="status">{check.done}</p>}
-      <fieldset>
-        <legend>Columns</legend>
-        {data.columns.map((c, i) => (
-          <div key={c.id} className="item item-column">
-            <input aria-label={`Heading ${i + 1}`} placeholder="Heading in the sheet" value={c.header} onChange={(e) => column(c.id, { header: e.target.value })} />
-            <IconButton label={`Remove column ${i + 1}`} onClick={() => set({ columns: data.columns.filter((x) => x.id !== c.id) })}><X size={16} /></IconButton>
-            <TextWithWords label={`Value ${i + 1}`} hideLabel value={c.value} onChange={(value) => column(c.id, { value })} words={words} />
-          </div>
-        ))}
-        <Button onClick={() => set({ columns: [...data.columns, { id: newId(), header: "", value: "" }] })}><Plus size={16} /> Add column</Button>
-      </fieldset>
     </>
   );
 }

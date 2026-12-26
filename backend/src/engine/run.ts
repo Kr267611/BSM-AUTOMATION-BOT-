@@ -3,9 +3,10 @@
  * can use the same code with different effects.
  */
 import { outputsOf, sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
-import { normalise } from "../../../shared/words.ts";
-import { dayText, readDate, shiftDate, timeText, writeDate } from "./dates.ts";
-import { hasWords } from "./match.ts";
+import { normalise, wordFor } from "../../../shared/words.ts";
+import { dayText, endOfWait, readDate, shiftDate, timeText, writeDate } from "./dates.ts";
+import { answerWords } from "./incoming.ts";
+import { fits, rowsThatFit, type FoundRow } from "./rules.ts";
 
 /** Something a party sent. `replyId` is the ID behind a tapped button. A photo or file has a `link`, and its text is what is written under it. */
 export type Said = { kind: "text" | "button" | "media"; text: string; replyId?: string; link?: string };
@@ -14,6 +15,8 @@ export type Input = Said | { kind: "noInput" };
 /** Where a party is waiting: always at a question box. */
 export type State = { boxId: string; tries: number; vars: Record<string, string>; waitMinutes: number | null };
 export type Out = { text: string; options?: { id: string; label: string }[] };
+/** `phone`: the number of the row's own party, or null when the sheet does not name one. */
+export type PartyRow = FoundRow & { phone: string | null };
 
 export interface Ports {
   /** The contact's fields as they are now. */
@@ -29,14 +32,25 @@ export interface Ports {
   addComplaint(complaint: Record<ComplaintField, string> & { prefix: string; digits: number }): Promise<string>;
   /** Returns why it was not sent, or null. */
   sendTemplate(template: BoxData["template"]): Promise<string | null>;
+  /** Stops the run until then; it goes on at the box `next`. False when it goes on at once, as in a test. */
+  waitUntil(at: Date, next: string): Promise<boolean>;
+  /** All rows of a tab, the headings first. `take`: what they are for. Many runs may look up "first" at the same moment. */
+  readSheet(spreadsheetId: string, tab: string, take: "each" | "first"): Promise<string[][]>;
+  /** Starts a run at the box `next` for each row. A test returns the row to go on with here. */
+  eachRow(rows: PartyRow[], next: string | null): Promise<PartyRow | null>;
+  /** `text` is null when a test left the call out. */
+  call(request: { method: string; url: string; headers: Record<string, string>; body: string | null }): Promise<{ error: string | null; text: string | null }>;
   /** For a workflow's record: which box comes next, and what a box did. */
   log?: { at(box: Box, vars: Record<string, string>): Promise<void>; did(text: string): void };
 }
-/** For the ports of what a bot or a workflow does not have. validateFlow keeps such boxes out. */
-export const notHere = async (): Promise<never> => { throw new Error("This box does not work here"); };
+/** The ports of what a bot or a workflow does not have. validateFlow keeps such boxes out. */
+const notHere = async (): Promise<never> => { throw new Error("This box does not work here"); };
+export const NOT_IN_BOTS = { sendTemplate: notHere, waitUntil: notHere, readSheet: notHere, eachRow: notHere, call: notHere };
+export const NOT_IN_WORKFLOWS = { send: notHere, handover: notHere, addComplaint: notHere };
 
 /** Live bots cannot loop without a question (validateFlow), so this only stops drawings on the test phone. */
 const MAX_BOXES = 50;
+const MAX_ROW_RUNS = 2000;
 const RETRY_TEXT = { options: "Please choose one of these options.", photo: "Please send a photo." };
 
 export function startFlow(flow: Flow, output: string, text: string, ports: Ports): Promise<State | null> {
@@ -176,6 +190,50 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
         }
         break;
       }
+      case "wait": {
+        const until = fill(box.data.until, vars, ports).trim();
+        const at = endOfWait(box.data, until, ports.now());
+        const after = target(flow, box.id, output);
+        const over = at <= ports.now();
+        ports.log?.did(`${over ? "Already over" : "Until"}: ${writeDate(at, "dayTime")}`);
+        if (!over && after && await ports.waitUntil(at, after)) return null;
+        break;
+      }
+      case "read": {
+        const { tab, take, party } = box.data;
+        const where = box.data.where.map((w) => ({ ...w, a: fill(w.a, vars, ports).trim(), b: fill(w.b, vars, ports).trim() }));
+        const rows = rowsThatFit(await ports.readSheet(sheetIdFrom(box.data.link) ?? "", tab.trim(), take), tab.trim(), where);
+        if (!rows.length) {
+          output = "none";
+          ports.log?.did(`No row of "${tab.trim()}" fits`);
+          break;
+        }
+        let row: FoundRow | null = rows[0]!;
+        if (take === "each") {
+          if (rows.length > MAX_ROW_RUNS) throw new Error(`${rows.length} rows fit, but up to ${MAX_ROW_RUNS} can start at a time. Add a condition`);
+          ports.log?.did(`${rows.length === 1 ? "1 row fits and gets its" : `${rows.length} rows fit, and each gets its`} own run`);
+          row = await ports.eachRow(rows.map((r) => ({ ...r, phone: party.trim() ? fill(party, { ...vars, ...r.words }, ports).trim() : null })), target(flow, box.id, output));
+          if (!row) return null;
+        } else ports.log?.did(`Row ${row.no}: ${wordsText(row.words)}`);
+        Object.assign(vars, row.words);
+        break;
+      }
+      case "call": {
+        const { method, url, headers, fields, keep } = box.data;
+        const filled = (pairs: typeof fields) => Object.fromEntries(pairs.map((p) => [p.name.trim(), fill(p.value, vars, ports)]));
+        const { error, text } = await ports.call({ method, url: fill(url.trim(), vars, ports, encodeURIComponent), headers: filled(headers), body: method === "GET" ? null : JSON.stringify(filled(fields)) });
+        if (error) {
+          output = "failed";
+          if (!target(flow, box.id, output)) throw new Error(error);
+          ports.log?.did(error);
+          break;
+        }
+        const words = answerWords(text ?? "");
+        const kept = Object.fromEntries(keep.map((k) => [k.saveAs.trim(), words[wordFor(k.field)] ?? ""]));
+        Object.assign(vars, kept);
+        if (text !== null) ports.log?.did([wordsText(kept), `It answered: ${text.trim().slice(0, 300) || "(nothing)"}`].filter(Boolean).join(". "));
+        break;
+      }
       case "goto":
         next = box.data.boxId;
         continue;
@@ -197,31 +255,15 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
   return null;
 }
 
-/** "₹1,200", "45%" and "-20" as numbers; NaN for anything that is none. */
-const numberIn = (text: string) => (/\d/.test(text) ? Number(text.replace(/[,₹%\s]/g, "")) : NaN);
-
-function ruleFor(data: BoxData["check"], raw: string): string {
-  const value = raw.trim();
-  const said = normalise(value);
-  const n = numberIn(value);
-  const rule = data.rules.find((r) => {
-    switch (r.op) {
-      case "empty": return value === "";
-      case "equals": return value !== "" && said === normalise(r.a);
-      case "contains": return value !== "" && hasWords(said, normalise(r.a));
-      case "between": {
-        const [a, b] = [Number(r.a), Number(r.b)];
-        return n >= Math.min(a, b) && n <= Math.max(a, b);
-      }
-      case "atLeast": return n >= Number(r.a);
-      case "atMost": return n <= Number(r.a);
-    }
-  });
+function ruleFor(data: BoxData["check"], value: string): string {
+  const rule = data.rules.find((r) => fits(r, value));
   return rule ? `rule:${rule.id}` : "else";
 }
 
+export const wordsText = (words: Record<string, string>) => Object.entries(words).map(([word, value]) => `${word} = ${value || "(empty)"}`).join(", ");
+
 /** Puts values in place of {{words}}. The run's own values win over the contact's; an unknown word becomes empty. */
-export function fill(text: string, vars: Record<string, string>, ports: Pick<Ports, "fields" | "now">): string {
+export function fill(text: string, vars: Record<string, string>, ports: Pick<Ports, "fields" | "now">, as = (value: string) => value): string {
   if (!text.includes("{{")) return text;
   const values: Record<string, string> = {
     date: dayText(ports.now()),
@@ -229,5 +271,5 @@ export function fill(text: string, vars: Record<string, string>, ports: Pick<Por
     ...ports.fields(),
     ...vars,
   };
-  return text.replace(WORD_IN_TEXT, (_, word: string) => (Object.hasOwn(values, word) ? values[word]! : ""));
+  return text.replace(WORD_IN_TEXT, (_, word: string) => as(Object.hasOwn(values, word) ? values[word]! : ""));
 }

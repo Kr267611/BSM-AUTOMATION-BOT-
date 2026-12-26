@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, useUpdateNodeInternals, type EdgeProps, type NodeProps } from "@xyflow/react";
 import { CircleAlert, Copy, Trash2, X } from "lucide-react";
 import { boxTitle, incomingWords, isStart, outputsOf, type Box } from "../../../shared/flow.ts";
+import { newSchedule, scheduleText } from "../../../shared/schedule.ts";
 import { BOX_INFO, summaryOf, threadOf } from "./boxInfo.ts";
 import { useCanvas, type BoxNode, type Thread } from "./canvas.ts";
 
@@ -53,7 +54,7 @@ export const BoxCard = memo(function BoxCard({ id, data: { box }, selected }: No
 function Body({ box }: { box: Box }) {
   const { titleOf, people, templates } = useCanvas();
   if (box.type === "start") return <p className="box-note">{{ exact: "When a party taps or writes exactly:", contains: "When a message has the word:", firstOfDay: "When a party writes:" }[box.data.match]}</p>;
-  if (box.type === "trigger") return box.data.on === "webhook" ? <><p className="box-note">Another program sends:</p><p className="box-text">{incomingWords(box.data).join(", ") || <em>No fields yet</em>}</p></> : <p className="box-note">Starts by itself when this happens:</p>;
+  if (box.type === "trigger") return box.data.on === "webhook" ? <><p className="box-note">Another program sends:</p><p className="box-text">{incomingWords(box.data).join(", ") || <em>No fields yet</em>}</p></> : box.data.on === "time" ? <p className="box-text">{scheduleText(box.data.when ?? newSchedule())}</p> : <p className="box-note">Starts by itself when this happens:</p>;
   if (box.type === "message" || box.type === "question") return <p className="box-text">{box.data.text || <em>No text yet</em>}</p>;
   if (box.type === "check") return <p className="box-note">When {box.data.value || "(nothing chosen)"}</p>;
   return <p className="box-text">{summaryOf(box, titleOf, (id) => people.find((p) => p.id === id)?.name ?? null, (id) => templates.find((t) => t.id === id)?.name ?? null)}</p>;

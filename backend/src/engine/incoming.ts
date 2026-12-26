@@ -1,3 +1,5 @@
+import { wordFor } from "../../../shared/words.ts";
+
 const MAX = { words: 200, depth: 8, text: 2000 };
 
 /** What another program sent, as {{words}}: {"employee": {"name": "Ravi"}} gives employee_name. */
@@ -16,8 +18,9 @@ export function wordsFrom(body: object): Record<string, string> {
   return words;
 }
 
-/** "Employee name" as "Employee_name". Empty when it has no English letter or digit. */
-function wordFor(key: string): string {
-  const word = key.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  return (/^\d/.test(word) ? `f${word}` : word).slice(0, 40);
+/** The answer of another program as words. One that is not JSON with fields becomes the single word "answer". */
+export function answerWords(text: string): Record<string, string> {
+  let value: unknown = text;
+  try { value = JSON.parse(text); } catch { /* plain text */ }
+  return wordsFrom(value !== null && typeof value === "object" ? value : { answer: value });
 }

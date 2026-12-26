@@ -1,12 +1,13 @@
 /** The drawing of a bot or a workflow: its boxes, its lines, and the checks it must pass before it can go live. Used by the server and the web app. */
 import { HOOK_EVENTS, type HookEvent } from "./api.ts";
+import { CLOCK, type Schedule } from "./schedule.ts";
 import { MEDIA_HEADERS, slotsOf, type TemplateContent, type TemplateStatus } from "./template.ts";
-import { normalise } from "./words.ts";
+import { columnWords, normalise } from "./words.ts";
 
 export type StartMatch = "exact" | "contains" | "firstOfDay";
-export type RuleOp = "equals" | "contains" | "between" | "atLeast" | "atMost" | "empty";
-/** What sets a workflow off: another program calls its address, or something happens in this app. */
-export type TriggerOn = "webhook" | HookEvent;
+export type RuleOp = "equals" | "not" | "contains" | "between" | "atLeast" | "atMost" | "empty" | "filled";
+/** What sets a workflow off: another program calls its address, the clock, or something that happens in this app. */
+export type TriggerOn = "webhook" | "time" | HookEvent;
 export type TimeUnit = "minutes" | "hours" | "days" | "months";
 export const DATE_STYLES = { day: "26 Dec 2026", dayTime: "26 Dec 2026, 4:30 pm", numbers: "26/12/2026", iso: "2026-12-26" } as const;
 export type DateStyle = keyof typeof DATE_STYLES;
@@ -35,13 +36,23 @@ export interface BoxData {
   handover: { userId: string | null };
   /** Writes a complaint down under the next number. Every text may hold {{words}}. */
   complaint: Record<ComplaintField, string> & { prefix: string; digits: number; saveAs: string };
-  /** The start of a workflow. `fields`: what the other program sends. `party`: the text that holds the party's number. */
-  trigger: { on: TriggerOn; fields: { id: string; name: string; example: string }[]; party: string };
+  /** The start of a workflow. `fields`: what the other program sends. `party`: the text that holds the party's number. `when`: only for "time". */
+  trigger: { on: TriggerOn; fields: { id: string; name: string; example: string }[]; party: string; when?: Schedule };
   /** Works out a date before or after `value`. An empty value means now. */
   date: { value: string; way: "after" | "before"; amount: number; unit: TimeUnit; style: DateStyle; saveAs: string };
   /** `to`: another number than the party's, or empty. `values`: what goes into each blank, by `Slot.key`. */
   template: { templateId: string; to: string; values: Record<string, string>; fileId: string | null };
+  /** `at`: the time of that day, such as "10:00", or empty for the very moment. Minutes and hours do not use it. */
+  wait: { how: "for" | "until"; amount: number; unit: TimeUnit; until: string; at: string };
+  /** Reads a tab. "each" starts a run for every row that fits; "first" goes on with one row. `party`: the text that holds the number of a row's party. */
+  read: { link: string; tab: string; take: "each" | "first"; columns: string[]; where: Condition[]; party: string };
+  /** Calls another program. `fields`: what is sent. `keep`: what to take out of the answer. */
+  call: { method: CallMethod; url: string; headers: Pair[]; fields: Pair[]; keep: { id: string; field: string; saveAs: string }[] };
 }
+export type Condition = { id: string; column: string; op: RuleOp; a: string; b: string };
+export type Pair = { id: string; name: string; value: string };
+export const CALL_METHODS = { GET: "Get something", POST: "Send something", PUT: "Replace something", PATCH: "Change something" } as const;
+export type CallMethod = keyof typeof CALL_METHODS;
 export const COMPLAINT_FIELDS = { area: "Area", machineNo: "Machine number", category: "Kind of problem", issue: "What is wrong", photo: "Photo" } as const;
 export type ComplaintField = keyof typeof COMPLAINT_FIELDS;
 
@@ -70,6 +81,9 @@ export const BOX_NAMES: Record<BoxType, string> = {
   trigger: "Start",
   date: "Change date",
   template: "Send template",
+  wait: "Wait",
+  read: "Read Google Sheet",
+  call: "Call another program",
 };
 
 /** A bot answers in a chat; a workflow runs through without one. */
@@ -77,7 +91,7 @@ export type FlowKind = "bot" | "workflow";
 /** The boxes that can be added to each, in the order of the menu. */
 export const BOXES_FOR: Record<FlowKind, BoxType[]> = {
   bot: ["message", "question", "check", "save", "sheet", "counter", "alert", "handover", "complaint", "goto"],
-  workflow: ["check", "template", "date", "sheet", "alert", "save", "counter", "goto"],
+  workflow: ["check", "template", "wait", "read", "sheet", "call", "date", "alert", "save", "counter", "goto"],
 };
 export const kindOf = (flow: Flow): FlowKind => (flow.boxes.some((b) => b.type === "trigger") ? "workflow" : "bot");
 export const isStart = (box: Box) => box.type === "start" || box.type === "trigger";
@@ -122,6 +136,9 @@ export function newBoxData<T extends BoxType>(type: T): BoxData[T] {
     trigger: { on: "webhook", fields: [], party: "" },
     date: { value: "{{date}}", way: "after", amount: 1, unit: "days", style: "day", saveAs: "" },
     template: { templateId: "", to: "", values: {}, fileId: null },
+    wait: { how: "for", amount: 1, unit: "days", until: "", at: "" },
+    read: { link: "", tab: "", take: "each", columns: [], where: [], party: "" },
+    call: { method: "GET", url: "", headers: [], fields: [], keep: [] },
   };
   return all[type];
 }
@@ -143,9 +160,13 @@ export function outputsOf(box: Box): { id: string; label: string }[] {
     case "check":
       return [...box.data.rules.map((r) => ({ id: `rule:${r.id}`, label: ruleLabel(r) })), { id: "else", label: "Anything else" }];
     case "trigger":
-      return [{ id: "next", label: box.data.on === "webhook" ? "Data comes in" : HOOK_EVENTS[box.data.on] }];
+      return [{ id: "next", label: box.data.on === "webhook" ? "Data comes in" : box.data.on === "time" ? "It is time" : HOOK_EVENTS[box.data.on] }];
     case "template":
       return [{ id: "next", label: "Sent" }, { id: "failed", label: "Not sent" }];
+    case "read":
+      return box.data.take === "each" ? [{ id: "next", label: "For each row" }, { id: "none", label: "No row fits" }] : [{ id: "next", label: "Found" }, { id: "none", label: "Not found" }];
+    case "call":
+      return [{ id: "next", label: "It answered" }, { id: "failed", label: "It did not work" }];
     case "goto":
     case "handover":
       return [];
@@ -154,16 +175,19 @@ export function outputsOf(box: Box): { id: string; label: string }[] {
   }
 }
 
-function ruleLabel(r: BoxData["check"]["rules"][number]): string {
+export function ruleLabel(r: { op: RuleOp; a: string; b: string }): string {
   switch (r.op) {
     case "equals": return `is ${r.a}`;
+    case "not": return `is not ${r.a}`;
     case "contains": return `has ${r.a}`;
     case "between": return `${r.a} to ${r.b}`;
     case "atLeast": return `${r.a} or more`;
     case "atMost": return `${r.a} or less`;
     case "empty": return "is empty";
+    case "filled": return "is not empty";
   }
 }
+export const needsValue = (op: RuleOp) => op !== "empty" && op !== "filled";
 
 export function sheetIdFrom(link: string): string | null {
   const text = link.trim();
@@ -192,6 +216,21 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = []): Proble
     problems.push({ boxId: looping, level: "error", text: `From here the boxes go round and never stop. ${kind === "bot" ? "Put a question in the loop, or remove" : "Remove"} the line back.` });
   }
 
+  // Boxes that run once for each row of a sheet, and those among them that know the row's party.
+  const perRow = new Set<string>(), withParty = new Set<string>();
+  for (const box of flow.boxes) {
+    if (box.type !== "read" || box.data.take !== "each") continue;
+    const after = reachable(flow, flow.lines.find((l) => l.source === box.id && l.sourceHandle === "next")?.target);
+    for (const id of after) { perRow.add(id); if (box.data.party.trim()) withParty.add(id); }
+  }
+  const start = starts[0]?.type === "trigger" ? starts[0] : null;
+  for (const box of flow.boxes) {
+    if (box.type === "read" && box.data.take === "each" && perRow.has(box.id)) problems.push({ boxId: box.id, level: "error", text: "A box before this one already starts a run for each row. Take one row here." });
+    if (!start || !needsParty(box) || withParty.has(box.id)) continue;
+    if (start.data.on === "time") problems.push({ boxId: box.id, level: "error", text: `No party is known here. Read a Google Sheet before it, and say which column has the party's number${box.type === "template" ? ". Or send to another number" : ""}.` });
+    if (start.data.on === "webhook" && !start.data.party.trim() && !problems.some((p) => p.text === NO_PARTY)) problems.push({ boxId: start.id, level: "error", text: NO_PARTY });
+  }
+
   const reached = reachable(flow, starts[0]?.id);
   const known = knownWords(flow);
   for (const box of flow.boxes) {
@@ -201,6 +240,8 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = []): Proble
   }
   return problems;
 }
+
+const NO_PARTY = "Say which field has the party's number.";
 
 function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
   const out: string[] = [];
@@ -266,7 +307,7 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
       for (const r of box.data.rules) {
         if (r.op === "between") {
           if ([r.a, r.b].some((n) => n.trim() === "" || Number.isNaN(Number(n)))) out.push("A \"between\" rule needs two numbers.");
-        } else if (r.op !== "empty" && !r.a.trim()) out.push("One rule has nothing to compare with.");
+        } else if (needsValue(r.op) && !r.a.trim()) out.push("One rule has nothing to compare with.");
         else if ((r.op === "atLeast" || r.op === "atMost") && Number.isNaN(Number(r.a))) out.push(`"${r.a}" is not a number.`);
       }
       break;
@@ -304,7 +345,11 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
       const names = box.data.on === "webhook" ? box.data.fields.map((f) => f.name.trim()) : [];
       for (const name of names) out.push(...nameErrors(name));
       for (const name of new Set(names.filter((n, i) => n && names.indexOf(n) !== i))) out.push(`The field "${name}" is there twice.`);
-      if (box.data.on === "webhook" && !box.data.party.trim() && flow.boxes.some(needsParty)) out.push("Say which field has the party's number.");
+      if (box.data.on === "time") {
+        const { when } = box.data;
+        if (!when || !CLOCK.test(when.at)) out.push("Choose the time of the day.");
+        if (when?.every === "week" && !when.days.length) out.push("Choose at least one day of the week.");
+      }
       if (!connected("next")) out.push("The start box is not connected to anything.");
       break;
     }
@@ -321,6 +366,37 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
       if (template.unsupported) out.push(template.unsupported);
       for (const slot of slotsOf(template.content)) out.push(...textErrors(values[slot.key] ?? "", LIMITS.textWithOptions, `Say what goes into {{${slot.name}}}.`));
       if (MEDIA_HEADERS.includes(template.content.header.kind) && !fileId) out.push("Add the picture or file for the heading.");
+      break;
+    }
+    case "wait": {
+      const { how, amount, until, at } = box.data;
+      if (how === "for" && !(Number.isInteger(amount) && amount >= 1 && amount <= 1000)) out.push("Write how long to wait, as a whole number up to 1000.");
+      if (how === "until") out.push(...textErrors(until, 500, "Write the date to wait for."));
+      if (at && !CLOCK.test(at)) out.push("Choose the time of the day.");
+      break;
+    }
+    case "read": {
+      const { link, tab, take, columns, where, party } = box.data;
+      if (!sheetIdFrom(link)) out.push("Paste the Google Sheet link.");
+      if (!tab.trim()) out.push("Write the name of the sheet's tab.");
+      if (!columns.length) out.push("Read the headings of the sheet.");
+      if (take === "first" && !where.length) out.push("Say which row to find: add a condition.");
+      for (const w of where) {
+        if (!w.column.trim()) out.push("Choose a column in each condition.");
+        else if (needsValue(w.op) && (!w.a.trim() || (w.op === "between" && !w.b.trim()))) out.push(`Say what "${w.column}" is compared with.`);
+        out.push(...blankErrors(w.a), ...blankErrors(w.b));
+      }
+      out.push(...blankErrors(party));
+      break;
+    }
+    case "call": {
+      const { method, url, headers, fields, keep } = box.data;
+      if (!/^https:\/\/[^\s/?#{}]+([/?#]|$)/.test(url.trim())) out.push("Write an address that starts with https://. {{Words}} can only come after the name of the site.");
+      out.push(...blankErrors(url));
+      if (headers.some((h) => !/^[A-Za-z0-9_-]+$/.test(h.name.trim()))) out.push("Give each header a name of letters, numbers and -.");
+      if (method !== "GET" && fields.some((f) => !f.name.trim())) out.push("One field that is sent has no name.");
+      for (const { value } of [...headers, ...(method === "GET" ? [] : fields)]) out.push(...blankErrors(value));
+      for (const k of keep) { if (!k.field.trim()) out.push("One value to keep has no field."); out.push(...nameErrors(k.saveAs)); }
       break;
     }
   }
@@ -358,12 +434,15 @@ function textsOf(box: Box): string[] {
     case "complaint": return (Object.keys(COMPLAINT_FIELDS) as ComplaintField[]).map((f) => box.data[f]);
     case "trigger": return [box.data.party];
     case "template": return [box.data.to, ...Object.values(box.data.values)];
+    case "wait": return box.data.how === "until" ? [box.data.until] : [];
+    case "read": return [...box.data.where.flatMap((w) => [w.a, w.b]), box.data.take === "each" ? box.data.party : ""];
+    case "call": return [box.data.url, ...[...box.data.headers, ...(box.data.method === "GET" ? [] : box.data.fields)].map((p) => p.value)];
     default: return [];
   }
 }
 
 /** What a workflow's start box brings in. */
-export const incomingWords = ({ on, fields }: BoxData["trigger"]): string[] => (on === "webhook" ? fields.map((f) => f.name.trim()).filter(Boolean) : EVENT_WORDS[on]);
+export const incomingWords = ({ on, fields }: BoxData["trigger"]): string[] => (on === "webhook" ? fields.map((f) => f.name.trim()).filter(Boolean) : on === "time" ? [] : EVENT_WORDS[on]);
 
 /** Every {{word}} that something fills: what comes in, the drawing's own, and the built-in ones. */
 export function knownWords(flow: Flow): Set<string> {
@@ -373,6 +452,8 @@ export function knownWords(flow: Flow): Set<string> {
   for (const b of flow.boxes) {
     if (b.type === "question" || b.type === "counter" || b.type === "complaint" || b.type === "date") known.add(b.data.saveAs.trim());
     if (b.type === "save") known.add(b.data.field.trim());
+    if (b.type === "read") columnWords(b.data.columns).forEach((w) => known.add(w));
+    if (b.type === "call") b.data.keep.forEach((k) => known.add(k.saveAs.trim()));
   }
   known.delete("");
   return known;

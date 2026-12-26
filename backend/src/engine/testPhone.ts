@@ -1,6 +1,6 @@
 import { COMPLAINT_FIELDS, ENGAGEMENT, type ComplaintField, type Flow } from "../../../shared/flow.ts";
 import { pickNext } from "./pick.ts";
-import { notHere, numbered, resumeFlow, startFlow, type Input, type Out, type Ports, type State } from "./run.ts";
+import { NOT_IN_BOTS, numbered, resumeFlow, startFlow, type Input, type Out, type Ports, type State } from "./run.ts";
 
 export type TestEvent = { kind: "bot"; text: string; options?: Out["options"] } | { kind: "note"; text: string };
 
@@ -32,7 +32,7 @@ export async function testStep(body: {
       note(`Would register complaint ${no}: ${filled.join(", ") || "(empty)"}`);
       return no;
     },
-    sendTemplate: notHere,
+    ...NOT_IN_BOTS,
   };
 
   let state: State | null = null;

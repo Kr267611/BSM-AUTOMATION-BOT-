@@ -9,6 +9,7 @@ import { Period } from "../services/days.ts";
 import { newSecret } from "../services/hooks.ts";
 import { addRuns } from "../services/runs.ts";
 import { runPage, workflowStats } from "../services/workflowStats.ts";
+import { stopRuns } from "../services/workflowRuns.ts";
 import { testWorkflow } from "../services/workflowTest.ts";
 import { findWorkflow, makeWorkflow, saveWorkflow, switchWorkflow, workflowFull, workflowRows } from "../services/workflows.ts";
 import { workflowStarters } from "../starters.ts";
@@ -22,7 +23,7 @@ export function workflowRoutes(deps: Deps) {
   // Whoever may only look can test too, so this comes first.
   router.post("/test", requireAccess("workflows", "see"), async (req, res) => {
     const { flow, data } = read(z.object({ flow: Flow, data: Data }), req.body);
-    res.json(await testWorkflow(flow, data));
+    res.json(await testWorkflow(flow, data, mayHere(res, "workflows", "change"), deps));
   });
 
   router.use(requireAccess("workflows"));
@@ -33,19 +34,30 @@ export function workflowRoutes(deps: Deps) {
   router.get("/analytics", async (req, res) => { res.json(await workflowStats(read(Period, req.query).days)); });
 
   router.post("/", async (req, res) => {
-    const { name, start } = read(z.object({ name: Name, start: z.enum(["empty", "bands", "closed"]).default("empty") }), req.body);
+    const { name, start } = read(z.object({ name: Name, start: z.enum(["empty", "bands", "closed", "reminder"]).default("empty") }), req.body);
     res.status(201).json(full(req, res, await makeWorkflow(name, workflowStarters[start](), me(res))));
   });
 
   router.get("/runs", async (req, res) => {
-    const { workflow, status, page } = read(z.object({ workflow: z.string().regex(/^[a-f0-9]{24}$/).optional(), status: z.enum(["all", "failed"]).default("all"), page: z.coerce.number().int().min(0).default(0) }), req.query);
-    res.json(await runPage({ ...(workflow ? { workflowId: workflow } : {}), ...(status === "failed" ? { status } : {}) }, page));
+    const { workflow, status, page } = read(z.object({ workflow: z.string().regex(/^[a-f0-9]{24}$/).optional(), status: z.enum(["all", "waiting", "failed"]).default("all"), page: z.coerce.number().int().min(0).default(0) }), req.query);
+    res.json(await runPage({ ...(workflow ? { workflowId: workflow } : {}), ...(status === "all" ? {} : { status }) }, page));
   });
   /** Goes on at the box where it stopped. */
   router.post("/runs/:id/retry", async (req, res) => {
-    const run = await WorkflowRun.findOneAndUpdate({ _id: idOf(req), status: "failed" }, { status: "waiting", tries: 0, nextTryAt: new Date() });
+    const run = await WorkflowRun.findOneAndUpdate({ _id: idOf(req), status: "failed" }, { status: "waiting", tries: 0, nextTryAt: new Date(), endedAt: null });
     if (!run) throw new HttpError(409, "This run is no longer waiting for a new try.");
     res.json({});
+  });
+  router.post("/runs/:id/stop", async (req, res) => {
+    if (!(await stopRuns({ _id: idOf(req) }))) throw new HttpError(409, "This run does not wait any more.");
+    res.json({});
+  });
+  /** Stops all runs of a workflow that wait. */
+  router.post("/:id/stop", async (req, res) => {
+    const workflow = await findWorkflow(idOf(req));
+    const stopped = await stopRuns({ workflowId: String(workflow._id) });
+    await record(me(res), `Stopped ${stopped} waiting runs of the workflow ${workflow.name}`, `/automations/runs?workflow=${workflow._id}`);
+    res.json({ stopped });
   });
 
   router.get("/:id", async (req, res) => { res.json(full(req, res, await findWorkflow(idOf(req)))); });
@@ -64,11 +76,11 @@ export function workflowRoutes(deps: Deps) {
     res.json(full(req, res, workflow));
   });
 
-  /** The same as a call from another program. */
+  /** The same as a call from another program, or as its time of the day. */
   router.post("/:id/run", async (req, res) => {
     const { data } = read(z.object({ data: Data }), req.body);
     const workflow = await findWorkflow(idOf(req));
-    if (workflow.on !== "webhook") throw new HttpError(409, "This workflow starts by itself when something happens in the app.");
+    if (workflow.on !== "webhook" && workflow.on !== "time") throw new HttpError(409, "This workflow starts by itself when something happens in the app.");
     if (!workflow.active) throw new HttpError(409, "Switch the workflow on first.");
     await addRuns(workflow._id, [{ data }]);
     await record(me(res), `Ran the workflow ${workflow.name} by hand`, `/automations/runs?workflow=${workflow._id}`);

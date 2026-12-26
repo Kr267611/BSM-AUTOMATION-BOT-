@@ -1,5 +1,6 @@
 /** Dates as people and other programs write them. A time without a zone is Indian time. */
 import type { BoxData, DateStyle } from "../../../shared/flow.ts";
+import { clockOn } from "../../../shared/schedule.ts";
 
 const INDIA = 5.5 * 3600_000;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -40,6 +41,13 @@ export function shiftDate(from: Date, { way, amount, unit }: Pick<BoxData["date"
   // One month after 31 January is the last day of February.
   at.setUTCDate(Math.min(day, new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).getUTCDate()));
   return new Date(at.getTime() - INDIA);
+}
+
+/** When a "Wait" box ends. `until`: its date, with the values put in. */
+export function endOfWait({ how, amount, unit, at }: BoxData["wait"], until: string, now: Date): Date {
+  const end = how === "for" ? shiftDate(now, { way: "after", amount, unit }) : readDate(until);
+  if (!end) throw new Error(`"${until}" is not a date that can be read`);
+  return at && (how === "until" || unit === "days" || unit === "months") ? clockOn(end, at) : end;
 }
 
 export const inIndia = (at: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", ...options }).format(at);

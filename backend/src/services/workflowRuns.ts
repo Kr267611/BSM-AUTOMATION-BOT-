@@ -4,15 +4,18 @@ import type { RunStep } from "../../../shared/api.ts";
 import { phoneFrom } from "../../../shared/contacts.ts";
 import { boxTitle } from "../../../shared/flow.ts";
 import { MEDIA_HEADERS } from "../../../shared/template.ts";
-import { fill, notHere, runWorkflow, type Ports } from "../engine/run.ts";
+import { fill, NOT_IN_WORKFLOWS, runWorkflow, type Ports } from "../engine/run.ts";
 import { Contact, SheetRow, Template, Workflow, WorkflowRun, type ContactDoc, type WorkflowRunDoc } from "../models.ts";
 import { whatNext } from "../whatsapp/graph.ts";
 import { alertTeam } from "./alerts.ts";
+import { callOut, tryCall } from "./callOut.ts";
 import { headerFor, sendTemplate } from "./campaigns.ts";
 import { nextNumber } from "./complaints.ts";
 import { fieldsOf, findOrCreateContact, setField } from "./contacts.ts";
 import type { Deps } from "./conversation.ts";
 import { contactData, tell } from "./hooks.ts";
+import { addRuns } from "./runs.ts";
+import { sharedRows } from "./sheets.ts";
 import { valuesFrom } from "./templates.ts";
 import { triggerOf } from "./workflows.ts";
 
@@ -21,12 +24,13 @@ const MAX_TRIES = 5;
 const LOST_MS = 3 * 60_000;
 const AT_ONCE = 10;
 
-/** WhatsApp may take the message a little later. */
+/** The other side may work again in a little while. */
 class TryLater extends Error {}
+export const NO_SHEETS = "Google Sheets is not connected yet. Open Workspace, then Google Sheets";
 
 export async function runWorkflows(deps: Deps, stop: () => boolean = () => false) {
   const lost = new Date(deps.now().getTime() - LOST_MS);
-  await WorkflowRun.updateMany({ status: "running", triedAt: { $lt: lost } }, { status: "failed", error: "The server stopped in the middle of this run. A message may have gone out, so nothing was repeated" });
+  await WorkflowRun.updateMany({ status: "running", triedAt: { $lt: lost } }, { status: "failed", endedAt: deps.now(), error: "The server stopped in the middle of this run. A message may have gone out, so nothing was repeated" });
   const lane = async () => {
     while (!stop()) {
       const now = deps.now();
@@ -46,17 +50,23 @@ async function work(run: WorkflowRunDoc, deps: Deps) {
   try {
     const workflow = await Workflow.findById(run.workflowId).lean();
     if (!workflow?.active) throw new Error("The workflow was switched off before this run");
+    if (run.boxId && !workflow.flow.boxes.some((b) => b.id === run.boxId)) throw new Error("The box where this run goes on was deleted");
     const party = await partyOf(run, triggerOf(workflow.flow).party, deps);
-    const ports = portsFor({ workflowId: workflow._id, last: run.tries >= MAX_TRIES, party, steps, keep }, deps);
+    const pause: Pause = { until: null };
+    const ports = portsFor({ run, vars, last: run.tries >= MAX_TRIES, party, steps, keep, pause }, deps);
     await runWorkflow(workflow.flow, run.boxId, vars, ports);
-    await keep({ status: "done", boxId: null, vars, steps, error: null });
+    await keep(pause.until ? { status: "waiting", boxId: pause.next, vars, steps, error: null, tries: 0, nextTryAt: pause.until } : { status: "done", boxId: null, vars, steps, error: null, endedAt: deps.now() });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     if (steps.length && !steps.at(-1)!.text) steps.at(-1)!.text = error;
     // Longer each time: 1, 2, 4 and 8 minutes.
-    await keep(e instanceof TryLater ? { status: "waiting", steps, error, nextTryAt: new Date(deps.now().getTime() + 30_000 * 2 ** run.tries) } : { status: "failed", steps, error });
+    await keep(e instanceof TryLater ? { status: "waiting", steps, error, nextTryAt: new Date(deps.now().getTime() + 30_000 * 2 ** run.tries) } : { status: "failed", steps, error, endedAt: deps.now() });
   }
 }
+
+/** For people who want to stop runs that wait for a new try or in a "Wait" box. */
+export const stopRuns = async (which: { _id: string } | { workflowId: string }) =>
+  (await WorkflowRun.updateMany({ ...which, status: "waiting" }, { status: "failed", error: "Stopped by hand", endedAt: new Date() })).modifiedCount;
 
 export const noNumber = (text: string) => (text ? `"${text}" is not a full phone number` : "There was no number for the party");
 
@@ -64,14 +74,14 @@ export const noNumber = (text: string) => (text ? `"${text}" is not a full phone
 type Party = { known: ContactDoc | null; need: () => Promise<ContactDoc> };
 
 async function partyOf(run: WorkflowRunDoc, text: string, deps: Deps): Promise<Party> {
-  const number = run.contactId ? "" : fill(text, run.data, { fields: () => ({}), now: deps.now }).trim();
+  const number = run.contactId ? "" : run.phone ?? fill(text, run.data, { fields: () => ({}), now: deps.now }).trim();
   const phone = phoneFrom(number);
   const party: Party = {
     known: run.contactId ? await Contact.findById(run.contactId) : phone ? await Contact.findOne({ phone }) : null,
     async need() {
       if (!party.known) {
         if (!phone) throw new Error(run.contactId ? "The contact was deleted" : noNumber(number));
-        party.known = await findOrCreateContact({ phone, waUserId: null, name: run.data.name?.trim() || null });
+        party.known = await findOrCreateContact({ phone, waUserId: null, name: nameIn(run.data) });
       }
       if (!run.contactId) await WorkflowRun.updateOne({ _id: run._id }, { contactId: run.contactId = party.known._id });
       return party.known;
@@ -81,15 +91,21 @@ async function partyOf(run: WorkflowRunDoc, text: string, deps: Deps): Promise<P
   return party;
 }
 
-type Run = { workflowId: Types.ObjectId; /** No more tries after this one. */ last: boolean; party: Party; steps: RunStep[]; keep: (change: object) => PromiseLike<unknown> };
+/** A sheet's heading may be "Name". */
+const nameIn = (data: Record<string, string>) => Object.entries(data).find(([key]) => key.toLowerCase() === "name")?.[1].trim() || null;
 
-function portsFor({ workflowId, last, party, steps, keep }: Run, deps: Deps): Ports {
+/** Set by a "Wait" box. */
+type Pause = { until: Date | null; next?: string };
+type Run = { run: WorkflowRunDoc; vars: Record<string, string>; /** No more tries after this one. */ last: boolean; party: Party; steps: RunStep[]; keep: (change: object) => PromiseLike<unknown>; pause: Pause };
+
+function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Deps): Ports {
+  const { workflowId } = run;
   const did = (text: string, message?: string) => Object.assign(steps.at(-1)!, { text, ...(message ? { message } : {}) });
   return {
     fields: () => (party.known ? fieldsOf(party.known) : {}),
     now: deps.now,
     nextNumber,
-    send: notHere, handover: notHere, addComplaint: notHere,
+    ...NOT_IN_WORKFLOWS,
     async saveContact(field, value) {
       const contact = await party.need();
       setField(contact, field, value, deps.now());
@@ -133,6 +149,27 @@ function portsFor({ workflowId, last, party, steps, keep }: Run, deps: Deps): Po
       // It will go out later, so this try does not belong in the chat.
       await message.deleteOne();
       throw new TryLater(message.error!);
+    },
+    async waitUntil(at, next) {
+      Object.assign(pause, { until: at, next });
+      return true;
+    },
+    async readSheet(id, tab, take) {
+      if (!deps.sheets) throw new Error(NO_SHEETS);
+      try { return await sharedRows(deps.sheets, id, tab, deps.now(), take); } catch (e) { throw last ? e : new TryLater((e as Error).message); }
+    },
+    async eachRow(rows, next) {
+      // A second try after the server stopped must not start them again.
+      if (next && !(await WorkflowRun.exists({ from: run._id }))) {
+        await addRuns(workflowId, rows.map(({ words, phone }) => ({ data: { ...run.data, ...words }, vars: { ...vars, ...words }, contactId: phone === null ? run.contactId : null, phone: phone ?? run.phone, boxId: next, from: run._id })));
+      }
+      return null;
+    },
+    async call(request) {
+      const { text, error, later } = await tryCall(request, deps.callOut ?? callOut);
+      // Only a call that changes nothing is made again by itself.
+      if (error && later && !last && request.method === "GET") throw new TryLater(error);
+      return { text, error };
     },
     log: {
       async at(box, vars) {
