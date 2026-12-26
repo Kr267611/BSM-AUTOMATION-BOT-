@@ -2,13 +2,14 @@
 import type { Flow } from "../../../shared/flow.ts";
 import { normalise } from "../../../shared/words.ts";
 import { pickNext } from "../engine/pick.ts";
-import { resumeFlow, startFlow, type Ports, type State } from "../engine/run.ts";
-import { Alert, Bot, Contact, Message, Receiver, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
+import { notHere, resumeFlow, startFlow, type Ports, type State } from "../engine/run.ts";
+import { Bot, Contact, Message, Receiver, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
 import type { Account } from "../whatsapp/account.ts";
 import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
 import type { Sender } from "../whatsapp/sender.ts";
+import { alertTeam } from "./alerts.ts";
 import { addComplaint, nextNumber } from "./complaints.ts";
-import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, touch, WINDOW_MS, windowOpen } from "./contacts.ts";
+import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, touch, WINDOW_MS } from "./contacts.ts";
 import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
 import { contactData, tell } from "./hooks.ts";
@@ -155,14 +156,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
     },
     nextNumber,
     async addSheetRow(row) { await SheetRow.create(row); },
-    async alert({ userIds, text }) {
-      for (const user of await User.find({ _id: { $in: userIds }, active: true })) {
-        await Alert.create({ userId: user._id, contactId: contact._id, text: text.trim() || "(no text)", at: deps.now() });
-        // Free text reaches a team member only if they wrote to this number within 24 hours. The app shows every alert.
-        const theirs = user.phone ? await Contact.findOne({ phone: user.phone }) : null;
-        if (theirs && windowOpen(theirs, deps.now())) await sendText(theirs, { text }, { botId }, deps);
-      }
-    },
+    alert: (alert) => alertTeam(alert, contact, { botId }, deps),
     async handover(userId) {
       const user = userId ? await User.findOne({ _id: userId, active: true }) : null;
       if (user) contact.assignedTo = user._id;
@@ -175,6 +169,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
       if (photoId) await keepFile(photoId, deps.account).catch((e) => console.error("complaint photo", e));
       return (await addComplaint(contact, { ...complaint, photoId })).no;
     },
+    sendTemplate: notHere,
   };
 }
 

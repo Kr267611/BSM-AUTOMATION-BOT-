@@ -1,8 +1,8 @@
 import mongoose, { Schema, type HydratedDocument, type InferSchemaType, type Types } from "mongoose";
 import type { Access } from "../../shared/access.ts";
-import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent, type Rates, type ReceiverStatus, type Role } from "../../shared/api.ts";
+import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent, type Rates, type ReceiverStatus, type Role, type RunStatus, type RunStep, type Sample } from "../../shared/api.ts";
 import type { FieldKind, Filter } from "../../shared/contacts.ts";
-import { ENGAGEMENT, type Flow } from "../../shared/flow.ts";
+import { ENGAGEMENT, type Flow, type TriggerOn } from "../../shared/flow.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "../../shared/template.ts";
 import type { State } from "./engine/run.ts";
 
@@ -70,6 +70,7 @@ const messageSchema = new Schema({
   botId: { type: id, ref: "Bot", default: null },
   userId: { type: id, ref: "User", default: null },
   campaignId: { type: id, ref: "Campaign", default: null },
+  workflowId: { type: id, ref: "Workflow", default: null },
   /** What WhatsApp billed it as, and the price in rupees. Empty until WhatsApp says so. */
   billedAs: { type: String, default: null },
   cost: { type: Number, default: null },
@@ -83,6 +84,7 @@ messageSchema.index({ waMessageId: 1 }, uniqueIfSet("waMessageId"));
 messageSchema.index({ contactId: 1, at: -1 });
 messageSchema.index({ at: -1 });
 messageSchema.index({ campaignId: 1, contactId: 1 }, { partialFilterExpression: { campaignId: { $type: "objectId" } } });
+messageSchema.index({ workflowId: 1, at: -1 }, { partialFilterExpression: { workflowId: { $type: "objectId" } } });
 export type MessageDoc = HydratedDocument<InferSchemaType<typeof messageSchema>>;
 export const Message = mongoose.model("Message", messageSchema);
 
@@ -101,6 +103,46 @@ const botSchema = new Schema<BotFields>({
 }, { timestamps: true, minimize: false });
 export type BotDoc = HydratedDocument<BotFields>;
 export const Bot = mongoose.model<BotFields>("Bot", botSchema);
+
+export interface WorkflowFields extends BotFields {
+  /** What sets it off, as in its start box. */
+  on: TriggerOn;
+  /** The secret end of the address that other programs call. */
+  key: string;
+  sample: Sample;
+}
+const workflowSchema = new Schema<WorkflowFields>({
+  name: { type: String, required: true, trim: true },
+  active: { type: Boolean, default: false },
+  flow: { type: Schema.Types.Mixed, required: true },
+  on: { type: String, required: true },
+  key: { type: String, required: true, unique: true },
+  sample: { type: Schema.Types.Mixed, default: null },
+  version: { type: Number, default: 1 },
+  updatedBy: { type: id, ref: "User", default: null },
+}, { timestamps: true, minimize: false });
+workflowSchema.index({ on: 1, active: 1 });
+export type WorkflowDoc = HydratedDocument<WorkflowFields>;
+export const Workflow = mongoose.model<WorkflowFields>("Workflow", workflowSchema);
+
+/** One run of a workflow. It waits here first, so that a restart loses nothing. */
+export interface WorkflowRunFields {
+  workflowId: Types.ObjectId; contactId: Types.ObjectId | null; status: RunStatus; data: Record<string, string>;
+  /** The box it is at, and the values it has there: a new try goes on from that box. */
+  boxId: string | null; vars: Record<string, string>; steps: RunStep[];
+  tries: number; nextTryAt: Date; triedAt: Date | null; error: string | null; at: Date;
+}
+const workflowRunSchema = new Schema<WorkflowRunFields>({
+  workflowId: { type: id, ref: "Workflow", required: true }, contactId: { type: id, ref: "Contact", default: null },
+  status: { type: String, enum: ["waiting", "running", "done", "failed"] satisfies RunStatus[], default: "waiting" },
+  data: { type: Schema.Types.Mixed, default: {} }, boxId: { type: String, default: null }, vars: { type: Schema.Types.Mixed, default: {} }, steps: { type: Schema.Types.Mixed, default: [] },
+  tries: { type: Number, default: 0 }, nextTryAt: { type: Date, default: Date.now }, triedAt: { type: Date, default: null }, error: { type: String, default: null }, at: { type: Date, default: Date.now },
+}, { minimize: false });
+workflowRunSchema.index({ status: 1, nextTryAt: 1 });
+workflowRunSchema.index({ workflowId: 1, at: -1 });
+workflowRunSchema.index({ at: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
+export type WorkflowRunDoc = HydratedDocument<WorkflowRunFields>;
+export const WorkflowRun = mongoose.model<WorkflowRunFields>("WorkflowRun", workflowRunSchema);
 
 /** A party in the middle of a bot's question. */
 export interface SessionFields { contactId: Types.ObjectId; botId: Types.ObjectId; state: State; until: Date; }
@@ -144,7 +186,8 @@ export const SheetRow = mongoose.model("SheetRow", sheetRowSchema);
 
 const alertSchema = new Schema({
   userId: { type: id, ref: "User", required: true },
-  contactId: { type: id, ref: "Contact", required: true },
+  /** Empty when a workflow without a party tells the team something. */
+  contactId: { type: id, ref: "Contact", default: null },
   text: { type: String, required: true },
   seenAt: { type: Date, default: null },
   at: { type: Date, default: Date.now },

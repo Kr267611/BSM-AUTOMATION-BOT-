@@ -76,6 +76,8 @@ complaintRoutes.patch("/:id", async (req, res) => {
   if (note) complaint.notes.push({ by: me(res).name, text: note, at: new Date() });
   await complaint.save();
   if (complaint.status !== before) await record(me(res), `Set the complaint ${complaint.no} to ${complaint.status}`, `/complaints/${complaint._id}`);
-  await tell("complaint.changed", complaintData(complaint, await Contact.findById(complaint.contactId)));
+  const data = complaintData(complaint, await Contact.findById(complaint.contactId));
+  await tell("complaint.changed", data);
+  if (complaint.status !== before && complaint.status === "Closed") await tell("complaint.closed", data);
   res.json((await rows({ _id: complaint._id }, 0, 1))[0]);
 });

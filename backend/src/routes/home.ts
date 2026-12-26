@@ -49,7 +49,7 @@ export function homeRoutes(deps: Deps) {
     const home: Home = {
       today: { received, sent, failed },
       taps: taps.map((t) => ({ text: t._id, count: t.count, people: t.people.length, row: rows.get(normalise(t._id)) ?? null })),
-      alerts: alerts.map((a) => ({ id: String(a._id), text: a.text, contactId: a.contactId && mayOpen(String(a.contactId._id)) ? String(a.contactId._id) : null, contactName: a.contactId?.name || a.contactId?.phone || "Unknown", at: a.at.toISOString() })),
+      alerts: alerts.map((a) => ({ id: String(a._id), text: a.text, contactId: a.contactId && mayOpen(String(a.contactId._id)) ? String(a.contactId._id) : null, contactName: a.contactId?.name || a.contactId?.phone || (a.populated("contactId") ? "Unknown" : "Automations"), at: a.at.toISOString() })),
       waiting: { chats, complaints },
       campaigns: running.map((c) => { const n = counts.get(String(c._id)); return { id: String(c._id), name: c.name, done: (n?.total ?? 0) - (n?.waiting ?? 0), total: n?.total ?? 0 }; }),
       system,

@@ -19,6 +19,7 @@ import { settingsRoutes, type Sheets } from "./routes/settings.ts";
 import { teamRoutes } from "./routes/team.ts";
 import { templateRoutes } from "./routes/templates.ts";
 import { webhookRoutes } from "./routes/webhooks.ts";
+import { workflowRoutes } from "./routes/workflows.ts";
 import type { Deps } from "./services/conversation.ts";
 
 const WEB = path.resolve(import.meta.dirname, "../../frontend/dist");
@@ -35,6 +36,7 @@ export function createApp({ env, deps, sheets }: { env: Env; deps: Deps; sheets:
   app.use(compression());
   app.use("/api", express.json({ limit: "2mb" }), authRoutes(env)); // everything after this needs a login
   app.use("/api/bots", botRoutes);
+  app.use("/api/workflows", workflowRoutes(deps));
   app.use("/api/chats", chatRoutes(deps));
   app.use("/api/replies", savedReplyRoutes);
   app.use("/api/files", messageFileRoutes(deps));

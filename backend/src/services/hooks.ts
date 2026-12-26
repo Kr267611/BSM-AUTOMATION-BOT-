@@ -1,8 +1,9 @@
-/** Tells other apps about changes here. Calls wait in the database, so a slow or broken app never holds anything up. */
+/** Tells other apps, and our own workflows, about changes here. Calls wait in the database, so a slow or broken app never holds anything up. */
 import { createHmac, randomBytes } from "node:crypto";
 import type { HookEvent } from "../../../shared/api.ts";
 import { Hook, HookCall, type ComplaintDoc, type ContactDoc } from "../models.ts";
 import { fieldsOf } from "./contacts.ts";
+import { startOn } from "./runs.ts";
 
 const MAX_TRIES = 6;
 
@@ -17,7 +18,9 @@ export function hookUrlProblem(url: string): string | null {
   return inside ? "Use a public web address." : null;
 }
 
-export async function tell(event: HookEvent, data: object) {
+/** `quiet`: a workflow made the change, so it sets off no other workflow. Otherwise two of them could go round for ever. */
+export async function tell(event: HookEvent, data: object, { quiet = false } = {}) {
+  if (!quiet) await startOn(event, data);
   const hooks = await Hook.find({ active: true, events: event }).lean();
   if (!hooks.length) return;
   const body = JSON.stringify({ event, at: new Date().toISOString(), data });

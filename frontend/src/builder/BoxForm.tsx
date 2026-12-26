@@ -1,27 +1,31 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
-import type { ContactSetup, PersonName, Settings } from "../../../shared/api.ts";
-import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, knownWords, LIMITS, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem, type RuleOp } from "../../../shared/flow.ts";
+import type { ContactSetup, PersonName, Settings, TemplateRow } from "../../../shared/api.ts";
+import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, isStart, kindOf, knownWords, LIMITS, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem, type RuleOp } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
 import { Button, ErrorNote, Field, IconButton, messageOf, useLoad } from "../ui.tsx";
 import { CONTACT_FIELDS } from "./boxInfo.ts";
 import { newId, type From } from "./canvas.ts";
+import { TextWithWords, Words } from "./TextWithWords.tsx";
+import { DateForm, TemplateForm, TriggerForm } from "./WorkflowForms.tsx";
 
-type Props<T extends BoxType> = { data: BoxData[T]; set: (change: Partial<BoxData[T]>) => void; flow: Flow; words: string[]; people: PersonName[]; box: Box };
+/** What the forms need from outside the drawing. `address`: where a workflow is called; null for people who may not change it. */
+export type FormTools = { people: PersonName[]; templates: TemplateRow[]; id: string; address: string | null; onAddress: (address: string | null) => void };
+export type Props<T extends BoxType> = { data: BoxData[T]; set: (change: Partial<BoxData[T]>) => void; flow: Flow; words: string[]; box: Box } & FormTools;
 
-export function BoxForm({ box, flow, problems, people, onChange, onConnect, onShow }: {
-  box: Box; flow: Flow; problems: Problem[]; people: PersonName[];
+export function BoxForm({ box, flow, problems, tools, onChange, onConnect, onShow }: {
+  box: Box; flow: Flow; problems: Problem[]; tools: FormTools;
   onChange: (data: Box["data"]) => void; onConnect: (from: From, target: string | null) => void; onShow: (boxId: string) => void;
 }) {
   // FORMS and box.data belong to the same type, which TypeScript cannot see through the lookup.
   const Form = FORMS[box.type] as (p: Props<BoxType>) => ReactNode;
-  const others = flow.boxes.filter((b) => b.type !== "start" && b.id !== box.id);
+  const others = flow.boxes.filter((b) => !isStart(b) && b.id !== box.id);
   const outputs = outputsOf(box);
   return (
     <div className="box-form">
       <h2>{boxTitle(box)}</h2>
       {problems.length > 0 && <ul className="problems">{problems.map((p) => <li key={p.text} className={p.level === "error" ? "bad" : "warn"}>{p.text}</li>)}</ul>}
-      <Form data={box.data} set={(change) => onChange({ ...box.data, ...change } as Box["data"])} flow={flow} words={[...knownWords(flow)]} people={people} box={box} />
+      <Form data={box.data} set={(change) => onChange({ ...box.data, ...change } as Box["data"])} flow={flow} words={[...knownWords(flow)]} box={box} {...tools} />
       {box.type === "goto" && box.data.boxId && <Button onClick={() => onShow(box.data.boxId)}>Show that box</Button>}
       {outputs.length > 0 && (
         <details className="lines">
@@ -30,7 +34,7 @@ export function BoxForm({ box, flow, problems, people, onChange, onConnect, onSh
             <Field key={o.id} label={o.label || "Next"}>
               {(id) => (
                 <select id={id} value={flow.lines.find((l) => l.source === box.id && l.sourceHandle === o.id)?.target ?? ""} onChange={(e) => onConnect({ source: box.id, sourceHandle: o.id }, e.target.value || null)}>
-                  <option value="">Nowhere (the bot ends)</option>
+                  <option value="">Nowhere (the {kindOf(flow)} ends)</option>
                   {others.map((b) => <option key={b.id} value={b.id}>{boxTitle(b)}</option>)}
                 </select>
               )}
@@ -45,6 +49,7 @@ export function BoxForm({ box, flow, problems, people, onChange, onConnect, onSh
 const FORMS: { [T in BoxType]: (p: Props<T>) => ReactNode } = {
   start: StartForm, message: MessageForm, question: QuestionForm, save: SaveForm, check: CheckForm,
   counter: CounterForm, sheet: SheetForm, goto: GotoForm, alert: AlertForm, handover: HandoverForm, complaint: ComplaintForm,
+  trigger: TriggerForm, date: DateForm, template: TemplateForm,
 };
 
 function StartForm({ data, set }: Props<"start">) {
@@ -124,17 +129,18 @@ function QuestionForm({ data, set, words }: Props<"question">) {
   );
 }
 
-function SaveForm({ data, set, words }: Props<"save">) {
+function SaveForm({ data, set, words, flow }: Props<"save">) {
+  const kind = kindOf(flow);
   const { data: setup } = useLoad(useCallback(() => api<ContactSetup>("GET", "/contacts/setup"), []));
   const known = { ...CONTACT_FIELDS, ...Object.fromEntries((setup?.fields ?? []).map((f) => [f.key, f.label])) };
   const own = data.to === "contact" && !(data.field in known);
   return (
     <>
-      <Field label="Keep it" hint={data.to === "contact" ? "Stays on the contact for good. Other bots can use it too." : "Only for this chat with this bot."}>
+      <Field label="Keep it" hint={data.to === "contact" ? "Stays on the contact for good. Bots and workflows can use it." : kind === "bot" ? "Only for this chat with this bot." : "Only for this run, for the boxes after this one."}>
         {(id) => (
           <select id={id} value={data.to} onChange={(e) => set(e.target.value === "contact" ? { to: "contact", field: "engagement", value: "" } : { to: "bot", field: "", value: "" })}>
             <option value="contact">on the contact</option>
-            <option value="bot">in this bot</option>
+            <option value="bot">in this {kind}</option>
           </select>
         )}
       </Field>
@@ -176,7 +182,7 @@ function CheckForm({ data, set, words }: Props<"check">) {
         {data.rules.map((r, i) => (
           <div key={r.id} className="item item-rule">
             <select aria-label={`Rule ${i + 1}`} value={r.op} onChange={(e) => rule(r.id, { op: e.target.value as RuleOp })}>
-              <option value="equals">is</option><option value="contains">has the word</option><option value="between">is a number from</option><option value="empty">is empty</option>
+              <option value="equals">is</option><option value="contains">has the word</option><option value="between">is a number from</option><option value="atLeast">is at least</option><option value="atMost">is at most</option><option value="empty">is empty</option>
             </select>
             {r.op !== "empty" && <input aria-label={`Rule ${i + 1} value`} value={r.a} onChange={(e) => rule(r.id, { a: e.target.value })} />}
             {r.op === "between" && <><span>to</span><input aria-label={`Rule ${i + 1} end`} value={r.b} onChange={(e) => rule(r.id, { b: e.target.value })} /></>}
@@ -192,7 +198,7 @@ function CheckForm({ data, set, words }: Props<"check">) {
 function CounterForm({ data, set }: Props<"counter">) {
   return (
     <>
-      <Field label="Counter" hint="Bots that use the same counter name share its numbers.">{(id) => <input id={id} value={data.name} placeholder="complaints" onChange={(e) => set({ name: e.target.value })} />}</Field>
+      <Field label="Counter" hint="Bots and workflows that use the same counter name share its numbers.">{(id) => <input id={id} value={data.name} placeholder="complaints" onChange={(e) => set({ name: e.target.value })} />}</Field>
       <Field label="Text before the number (optional)">{(id) => <input id={id} value={data.prefix} placeholder="C-" onChange={(e) => set({ prefix: e.target.value })} />}</Field>
       <Field label="Digits">{(id) => <input id={id} type="number" min={1} max={10} value={data.digits || ""} onChange={(e) => set({ digits: Number(e.target.value) })} />}</Field>
       <Field label="Keep the number as" hint={data.saveAs ? <>Use it later as {`{{${data.saveAs}}}`}.</> : "A short name such as complaintNo."}>{(id) => <input id={id} value={data.saveAs} onChange={(e) => set({ saveAs: e.target.value })} />}</Field>
@@ -257,7 +263,7 @@ function GotoForm({ data, set, flow, box }: Props<"goto">) {
       {(id) => (
         <select id={id} value={data.boxId} onChange={(e) => set({ boxId: e.target.value })}>
           <option value="" disabled>Choose a box</option>
-          {flow.boxes.filter((b) => b.type !== "start" && b.id !== box.id).map((b) => <option key={b.id} value={b.id}>{boxTitle(b)}</option>)}
+          {flow.boxes.filter((b) => !isStart(b) && b.id !== box.id).map((b) => <option key={b.id} value={b.id}>{boxTitle(b)}</option>)}
         </select>
       )}
     </Field>
@@ -292,52 +298,5 @@ function HandoverForm({ data, set, people }: Props<"handover">) {
       </Field>
       <p className="hint">The bot stops here. Until the chat is marked as done, or 24 hours pass, only exact words and buttons get an automatic reply.</p>
     </>
-  );
-}
-
-/** Several words in one field. Enter or leaving the field adds the one being written. */
-function Words({ label, words, onChange }: { label: string; words: string[]; onChange: (words: string[]) => void }) {
-  const [text, setText] = useState("");
-  const add = () => { if (text.trim()) onChange([...words, text.trim()]); setText(""); };
-  return (
-    <div className="words">
-      {words.map((w, i) => <span key={i}>{w}<button type="button" aria-label={`Remove ${w}`} onClick={() => onChange(words.filter((_, x) => x !== i))}><X size={12} /></button></span>)}
-      <input aria-label={label} value={text} placeholder={words.length ? "" : "Write and press Enter"} onChange={(e) => setText(e.target.value)} onBlur={add}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); add(); }
-          if (e.key === "Backspace" && !text && words.length) onChange(words.slice(0, -1));
-        }} />
-    </div>
-  );
-}
-
-/** A text in which values such as {{name}} can be put at the cursor. */
-function TextWithWords({ label, hideLabel, value, onChange, words, max, rows }: {
-  label: string; hideLabel?: boolean; value: string; onChange: (text: string) => void; words: string[]; max?: number; rows?: number;
-}) {
-  const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
-  function insert(word: string) {
-    const el = ref.current!;
-    const at = el.selectionStart ?? value.length;
-    const text = `{{${word}}}`;
-    onChange(value.slice(0, at) + text + value.slice(el.selectionEnd ?? at));
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at + text.length, at + text.length); });
-  }
-  const Input = rows ? "textarea" : "input";
-  return (
-    <Field label={label}>
-      {(id) => (
-        <div className={`with-words ${hideLabel ? "no-label" : ""}`}>
-          <Input ref={ref} id={id} rows={rows} value={value} placeholder={hideLabel ? "What to write there" : undefined} onChange={(e: { target: { value: string } }) => onChange(e.target.value)} />
-          <div className="under">
-            <select aria-label={`Insert a value into ${label}`} value="" onChange={(e) => insert(e.target.value)}>
-              <option value="" disabled>Insert a value</option>
-              {words.map((w) => <option key={w}>{w}</option>)}
-            </select>
-            {max && <small className={value.length > max ? "bad" : "muted"}>{value.length}/{max}</small>}
-          </div>
-        </div>
-      )}
-    </Field>
   );
 }

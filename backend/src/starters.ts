@@ -1,5 +1,5 @@
-/** Ready-made bots. The team changes them on the canvas. */
-import { newBoxData, type Box, type Flow } from "../../shared/flow.ts";
+/** Ready-made bots and workflows. The team changes them on the canvas. */
+import { newBoxData, type Box, type BoxData, type BoxType, type Flow } from "../../shared/flow.ts";
 
 const line = (source: string, sourceHandle: string, target: string) => ({ id: `${source}-${sourceHandle}-${target}`, source, sourceHandle, target });
 
@@ -58,3 +58,30 @@ export function complaintFlow(userId: string): Flow {
     ],
   };
 }
+
+const bare = <T extends BoxType>(id: string, no: number, type: T, x: number, y: number, data: Partial<BoxData[T]> = {}) => ({ id, no, type, position: { x, y }, data: { ...newBoxData(type), ...data } }) as unknown as Box;
+
+export const workflowStarters: Record<"empty" | "bands" | "closed", () => Flow> = {
+  empty: () => ({ boxes: [bare("start", 1, "trigger", 80, 160)], lines: [] }),
+
+  /** Another program sends a score. Each band of scores gets its own template. */
+  bands: () => ({
+    boxes: [
+      bare("start", 1, "trigger", 0, 200, { party: "{{phone}}", fields: [["phone", "9800000001"], ["name", "Ravi"], ["score", "35"], ["date", "2026-12-20"]].map(([name, example], i) => ({ id: `f${i + 1}`, name: name!, example: example! })) }),
+      bare("until", 2, "date", 340, 200, { value: "{{date}}", way: "after", amount: 6, unit: "days", saveAs: "untilDate" }),
+      bare("bands", 3, "check", 680, 180, { value: "{{score}}", rules: [{ id: "r1", op: "atMost", a: "20", b: "" }, { id: "r2", op: "between", a: "20", b: "50" }, { id: "r3", op: "atLeast", a: "50", b: "" }] }),
+      ...[1, 2, 3].map((n) => bare(`send${n}`, n + 3, "template", 1060, (n - 1) * 210)),
+    ],
+    lines: [line("start", "next", "until"), line("until", "next", "bands"), ...[1, 2, 3].map((n) => line("bands", `rule:r${n}`, `send${n}`))],
+  }),
+
+  /** The party hears that their complaint is closed. If the message cannot go out, the team is told. */
+  closed: () => ({
+    boxes: [
+      bare("start", 1, "trigger", 0, 160, { on: "complaint.closed" }),
+      bare("send", 2, "template", 340, 140),
+      bare("tell", 3, "alert", 720, 220, { text: "Please call {{name}}: complaint {{complaintNo}} is closed, but the message did not reach them." }),
+    ],
+    lines: [line("start", "next", "send"), line("send", "failed", "tell")],
+  }),
+};

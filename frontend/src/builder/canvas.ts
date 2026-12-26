@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import type { Edge, Node } from "@xyflow/react";
-import { newBoxData, outputsOf, type Box, type BoxType, type Flow, type Problem } from "../../../shared/flow.ts";
-import type { PersonName } from "../../../shared/api.ts";
+import { isStart, newBoxData, outputsOf, type Box, type BoxType, type Flow, type Problem } from "../../../shared/flow.ts";
+import type { PersonName, TemplateRow } from "../../../shared/api.ts";
 
 export type BoxNode = Node<{ box: Box }, "box">;
 export type Thread = Edge<{ colour?: string; fallback?: boolean }, "thread">;
@@ -9,7 +9,7 @@ export type Thread = Edge<{ colour?: string; fallback?: boolean }, "thread">;
 export type From = { source: string; sourceHandle: string };
 
 export const toNodes = (flow: Flow): BoxNode[] => flow.boxes.map(nodeOf);
-export const nodeOf = (box: Box): BoxNode => ({ id: box.id, type: "box", position: box.position, data: { box }, deletable: box.type !== "start" });
+export const nodeOf = (box: Box): BoxNode => ({ id: box.id, type: "box", position: box.position, data: { box }, deletable: !isStart(box) });
 export const toThreads = (flow: Flow): Thread[] => flow.lines.map((l) => ({ ...l, type: "thread" }));
 
 export function toFlow(nodes: BoxNode[], threads: Thread[]): Flow {
@@ -52,9 +52,10 @@ export function freeSpot(nodes: BoxNode[], near: { x: number; y: number }): { x:
 
 export interface CanvasTools {
   problems: Map<string, Problem[]>;
-  /** The box where the test phone is waiting for an answer. */
-  waitingAt: string | null;
+  /** Where the test phone waits for an answer, or the boxes that a test run came through. */
+  marked: ReadonlySet<string>;
   people: PersonName[];
+  templates: TemplateRow[];
   titleOf: (id: string) => string | null;
   connected: Set<string>;
   /** The colour of the thread that runs through each box. */

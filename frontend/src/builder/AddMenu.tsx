@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { BOX_NAMES, type BoxType } from "../../../shared/flow.ts";
+import { BOX_NAMES, BOXES_FOR, type BoxType, type FlowKind } from "../../../shared/flow.ts";
 import { BOX_INFO } from "./boxInfo.ts";
 
-const TYPES = (Object.keys(BOX_INFO) as BoxType[]).filter((t) => t !== "start");
-
 /** `at`: where on the canvas the menu opens, in pixels from its top left. */
-export function AddMenu({ at, onPick, onClose }: { at: { x: number; y: number }; onPick: (type: BoxType) => void; onClose: () => void }) {
+export function AddMenu({ kind, at, onPick, onClose }: { kind: FlowKind; at: { x: number; y: number }; onPick: (type: BoxType) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   // Keeps the whole menu inside the canvas.
   useLayoutEffect(() => {
@@ -30,7 +28,7 @@ export function AddMenu({ at, onPick, onClose }: { at: { x: number; y: number };
   }
   return (
     <div ref={ref} className="add-menu" role="menu" aria-label="Add a box" onKeyDown={keys}>
-      {TYPES.map((type) => {
+      {BOXES_FOR[kind].map((type) => {
         const { icon: Icon, about } = BOX_INFO[type];
         return <button key={type} type="button" role="menuitem" onClick={() => onPick(type)}><Icon size={18} aria-hidden /><span><strong>{BOX_NAMES[type]}</strong><small>{about}</small></span></button>;
       })}

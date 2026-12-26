@@ -1,7 +1,7 @@
 import { OWN_FIELDS, type FieldDef } from "../../shared/contacts.ts";
 import type { Slot, SlotValue } from "../../shared/template.ts";
 
-const WHERE = { header: "heading", body: "message", button: "link button" };
+export const WHERE = { header: "heading", body: "message", button: "link button" };
 
 /** Says for each blank of a template what goes into it: a contact's field, or the same text for all. */
 export function SlotFields({ slots, fields, values, onChange }: { slots: Slot[]; fields: FieldDef[]; values: Record<string, SlotValue>; onChange: (values: Record<string, SlotValue>) => void }) {

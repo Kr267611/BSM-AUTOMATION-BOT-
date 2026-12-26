@@ -9,7 +9,7 @@ import type { Deps } from "./conversation.ts";
 /** What the chat shows for it, and who sent it. */
 export type Log = {
   text: string; kind?: "text" | "media" | "template"; options?: string[]; file?: { waId: string | null; fileId: Types.ObjectId | null; mime: string; name: string } | null;
-  botId?: string; userId?: Types.ObjectId; campaignId?: Types.ObjectId;
+  botId?: string; userId?: Types.ObjectId; campaignId?: Types.ObjectId; workflowId?: Types.ObjectId;
 };
 
 /** A failure is kept on the message and returned, not thrown, so that the caller can carry on. */

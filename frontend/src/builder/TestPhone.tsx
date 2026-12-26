@@ -13,7 +13,7 @@ type Result = { state: State | null; contact: Record<string, string>; events: { 
 const PARTY = { name: "Test party", phone: "919800000000", city: "Surat" };
 
 /** Plays the part of a party. It runs the drawing as it is on screen; nothing is sent or saved. */
-export function TestPhone({ flow, onWaiting, onClose }: { flow: Flow; onWaiting: (boxId: string | null) => void; onClose: () => void }) {
+export function TestPhone({ flow, onMark, onClose }: { flow: Flow; onMark: (boxIds: string[]) => void; onClose: () => void }) {
   const [chat, setChat] = useState<Line[]>([]);
   const [state, setState] = useState<State | null>(null);
   const [contact, setContact] = useState<Record<string, string>>(PARTY);
@@ -21,8 +21,8 @@ export function TestPhone({ flow, onWaiting, onClose }: { flow: Flow; onWaiting:
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [chat]);
-  useEffect(() => { onWaiting(state?.boxId ?? null); }, [state, onWaiting]);
-  useEffect(() => () => onWaiting(null), [onWaiting]);
+  useEffect(() => { onMark(state ? [state.boxId] : []); }, [state, onMark]);
+  useEffect(() => () => onMark([]), [onMark]);
 
   async function step(input: Input) {
     if (busy) return;

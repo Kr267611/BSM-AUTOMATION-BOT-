@@ -7,7 +7,7 @@ import { whatNext } from "../whatsapp/graph.ts";
 import { audienceQuery } from "./audience.ts";
 import type { Deps } from "./conversation.ts";
 import { readFile } from "./files.ts";
-import { sendOut } from "./outbox.ts";
+import { sendOut, type Log } from "./outbox.ts";
 import { templateSend, valuesFor } from "./templates.ts";
 
 const MAX_TRIES = 4;
@@ -105,7 +105,7 @@ export async function headerFor(fileId: CampaignDoc["templateId"], waId: string 
   return { waId: waId ?? await deps.account!.upload(file), fileId, name: file.name, mime: file.mime };
 }
 
-export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: Record<string, string>, header: Header | null, by: { campaignId?: CampaignDoc["_id"]; userId?: CampaignDoc["createdBy"] }, deps: Deps) {
+export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: Record<string, string>, header: Header | null, by: Pick<Log, "campaignId" | "userId" | "workflowId">, deps: Deps) {
   return sendOut(contact, { template: templateSend(t, values, header) }, { ...by, kind: "template", text: plainText(t.content, values), options: t.content.buttons.map((b) => b.text), file: header }, deps);
 }
 

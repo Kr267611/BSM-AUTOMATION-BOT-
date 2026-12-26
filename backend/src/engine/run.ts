@@ -1,9 +1,10 @@
 /**
- * Runs a bot's drawing. It reaches the outside only through `Ports`, so that a live chat and the test phone can run the
- * same code with different effects.
+ * Runs the drawing of a bot or a workflow. It reaches the outside only through `Ports`, so that a live run and a test
+ * can use the same code with different effects.
  */
-import { sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
+import { outputsOf, sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
 import { normalise } from "../../../shared/words.ts";
+import { dayText, readDate, shiftDate, timeText, writeDate } from "./dates.ts";
 import { hasWords } from "./match.ts";
 
 /** Something a party sent. `replyId` is the ID behind a tapped button. A photo or file has a `link`, and its text is what is written under it. */
@@ -26,7 +27,13 @@ export interface Ports {
   handover(userId: string | null): Promise<void>;
   /** Returns the complaint's number. */
   addComplaint(complaint: Record<ComplaintField, string> & { prefix: string; digits: number }): Promise<string>;
+  /** Returns why it was not sent, or null. */
+  sendTemplate(template: BoxData["template"]): Promise<string | null>;
+  /** For a workflow's record: which box comes next, and what a box did. */
+  log?: { at(box: Box, vars: Record<string, string>): Promise<void>; did(text: string): void };
 }
+/** For the ports of what a bot or a workflow does not have. validateFlow keeps such boxes out. */
+export const notHere = async (): Promise<never> => { throw new Error("This box does not work here"); };
 
 /** Live bots cannot loop without a question (validateFlow), so this only stops drawings on the test phone. */
 const MAX_BOXES = 50;
@@ -35,6 +42,12 @@ const RETRY_TEXT = { options: "Please choose one of these options.", photo: "Ple
 export function startFlow(flow: Flow, output: string, text: string, ports: Ports): Promise<State | null> {
   const start = flow.boxes.find((b) => b.type === "start");
   return start ? run(flow, target(flow, start.id, output), { message: text }, ports) : Promise.resolve(null);
+}
+
+/** Runs a workflow from its start, or on from the box `from`. It throws when a box cannot do its work. */
+export async function runWorkflow(flow: Flow, from: string | null, vars: Record<string, string>, ports: Ports): Promise<void> {
+  const trigger = flow.boxes.find((b) => b.type === "trigger");
+  await run(flow, from ?? (trigger ? target(flow, trigger.id, "next") : null), vars, ports);
 }
 
 export async function resumeFlow(flow: Flow, state: State, input: Input, ports: Ports): Promise<State | null> {
@@ -104,9 +117,10 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
   for (let i = 0; next && i < MAX_BOXES; i++) {
     const box = flow.boxes.find((b) => b.id === next);
     if (!box) return null;
+    await ports.log?.at(box, vars);
     let output = "next";
     switch (box.type) {
-      case "start":
+      case "start": case "trigger":
         return null;
       case "message":
         await ports.send({ text: fill(box.data.text, vars, ports) });
@@ -117,15 +131,43 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
       case "save": {
         const value = fill(box.data.value, vars, ports).trim();
         if (box.data.to === "contact") await ports.saveContact(box.data.field.trim(), value);
-        else vars[box.data.field.trim()] = value;
+        else {
+          vars[box.data.field.trim()] = value;
+          ports.log?.did(`${box.data.field.trim()} = ${value || "(empty)"}`);
+        }
         break;
       }
-      case "check":
-        output = ruleFor(box.data, fill(box.data.value, vars, ports));
+      case "check": {
+        const value = fill(box.data.value, vars, ports);
+        output = ruleFor(box.data, value);
+        ports.log?.did(`${value.trim() || "(empty)"}: ${outputsOf(box).find((o) => o.id === output)!.label}`);
         break;
-      case "counter":
-        vars[box.data.saveAs.trim()] = numbered(box.data.prefix, box.data.digits, await ports.nextNumber(box.data.name.trim()));
+      }
+      case "counter": {
+        const no = numbered(box.data.prefix, box.data.digits, await ports.nextNumber(box.data.name.trim()));
+        vars[box.data.saveAs.trim()] = no;
+        ports.log?.did(`${box.data.saveAs.trim()} = ${no}`);
         break;
+      }
+      case "date": {
+        const text = fill(box.data.value, vars, ports).trim();
+        const from = text ? readDate(text) : ports.now();
+        if (!from) throw new Error(`"${text}" is not a date that can be read`);
+        const date = writeDate(shiftDate(from, box.data), box.data.style);
+        vars[box.data.saveAs.trim()] = date;
+        ports.log?.did(`${box.data.saveAs.trim()} = ${date}`);
+        break;
+      }
+      case "template": {
+        const values = Object.fromEntries(Object.entries(box.data.values).map(([slot, value]) => [slot, fill(value, vars, ports)]));
+        const problem = await ports.sendTemplate({ ...box.data, to: fill(box.data.to, vars, ports).trim(), values });
+        if (problem) {
+          output = "failed";
+          if (!target(flow, box.id, output)) throw new Error(problem);
+          ports.log?.did(`Not sent: ${problem}`);
+        }
+        break;
+      }
       case "sheet": {
         const spreadsheetId = sheetIdFrom(box.data.link);
         if (spreadsheetId) {
@@ -155,31 +197,35 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
   return null;
 }
 
+/** "₹1,200", "45%" and "-20" as numbers; NaN for anything that is none. */
+const numberIn = (text: string) => (/\d/.test(text) ? Number(text.replace(/[,₹%\s]/g, "")) : NaN);
+
 function ruleFor(data: BoxData["check"], raw: string): string {
   const value = raw.trim();
   const said = normalise(value);
+  const n = numberIn(value);
   const rule = data.rules.find((r) => {
     switch (r.op) {
       case "empty": return value === "";
       case "equals": return value !== "" && said === normalise(r.a);
       case "contains": return value !== "" && hasWords(said, normalise(r.a));
       case "between": {
-        const [n, a, b] = [Number(value), Number(r.a), Number(r.b)];
-        return value !== "" && n >= Math.min(a, b) && n <= Math.max(a, b);
+        const [a, b] = [Number(r.a), Number(r.b)];
+        return n >= Math.min(a, b) && n <= Math.max(a, b);
       }
+      case "atLeast": return n >= Number(r.a);
+      case "atMost": return n <= Number(r.a);
     }
   });
   return rule ? `rule:${rule.id}` : "else";
 }
 
-/** Puts values in place of {{words}}. The bot's own values win over the contact's; an unknown word becomes empty. */
-function fill(text: string, vars: Record<string, string>, ports: Ports): string {
+/** Puts values in place of {{words}}. The run's own values win over the contact's; an unknown word becomes empty. */
+export function fill(text: string, vars: Record<string, string>, ports: Pick<Ports, "fields" | "now">): string {
   if (!text.includes("{{")) return text;
-  const at = ports.now();
-  const inIndia = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", ...options }).format(at);
   const values: Record<string, string> = {
-    date: inIndia({ day: "numeric", month: "short", year: "numeric" }),
-    time: inIndia({ hour: "numeric", minute: "2-digit", hour12: true }),
+    date: dayText(ports.now()),
+    time: timeText(ports.now()),
     ...ports.fields(),
     ...vars,
   };

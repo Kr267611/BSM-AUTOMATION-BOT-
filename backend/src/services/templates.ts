@@ -2,7 +2,7 @@
 import type { TemplateRow } from "../../../shared/api.ts";
 import { MEDIA_HEADERS, slotsOf, templateProblems, type Category, type HeaderKind, type Slot, type SlotValue, type TemplateButton, type TemplateContent, type TemplateStatus, cleanValue } from "../../../shared/template.ts";
 import { HttpError } from "../http.ts";
-import { Campaign, Template, type ContactDoc, type TemplateDoc, type TemplateFields } from "../models.ts";
+import { Campaign, Template, Workflow, type ContactDoc, type TemplateDoc, type TemplateFields } from "../models.ts";
 import type { Account, MetaTemplate } from "../whatsapp/account.ts";
 import type { TemplateSend } from "../whatsapp/sender.ts";
 import { fieldsOf } from "./contacts.ts";
@@ -68,6 +68,8 @@ const readable = (reason: string) => { const text = reason.replaceAll("_", " ").
 export async function deleteTemplate(template: TemplateDoc, account: Account | null | undefined) {
   const used = await Campaign.findOne({ templateId: template._id, status: { $in: ["Scheduled", "Running", "Paused"] } });
   if (used) throw new HttpError(409, `The campaign "${used.name}" still needs this template.`);
+  const workflow = await Workflow.findOne({ active: true, "flow.boxes.data.templateId": String(template._id) });
+  if (workflow) throw new HttpError(409, `The workflow "${workflow.name}" still needs this template.`);
   if (template.metaId && template.status !== "Disabled") {
     try { await connected(account).removeTemplate(template.metaId, template.name); } catch (e) { throw e instanceof HttpError ? e : new HttpError(409, `Meta did not delete it. ${e instanceof Error ? e.message : ""}`); }
   }
@@ -123,16 +125,20 @@ function unsupportedPart(t: MetaTemplate): string | null {
   return odd ? `It has a part that this app cannot send yet: ${readable(odd).toLowerCase()}.` : null;
 }
 
-/** What goes into each blank for one party. A blank that stays empty is named in `missing`. */
-export function valuesFor(content: TemplateContent, given: Record<string, SlotValue>, contact: ContactDoc): { values: Record<string, string>; missing: string | null } {
-  const fields = fieldsOf(contact);
+/** What goes into each blank, as Meta takes it. A blank that stays empty is named in `missing`. */
+export function valuesFrom(content: TemplateContent, texts: Record<string, string>): { values: Record<string, string>; missing: string | null } {
   const values: Record<string, string> = {};
   for (const { key, name } of slotsOf(content)) {
-    const from = given[key];
-    values[key] = cleanValue((from?.field && fields[from.field]) || from?.text || "");
+    values[key] = cleanValue(texts[key] ?? "");
     if (!values[key]) return { values, missing: `Nothing to put into {{${name}}}` };
   }
   return { values, missing: null };
+}
+
+/** The same for one party of a campaign. */
+export function valuesFor(content: TemplateContent, given: Record<string, SlotValue>, contact: ContactDoc) {
+  const fields = fieldsOf(contact);
+  return valuesFrom(content, Object.fromEntries(Object.entries(given).map(([key, { field, text }]) => [key, (field && fields[field]) || text])));
 }
 
 export function templateSend(t: Pick<TemplateFields, "name" | "language" | "content" | "named">, values: Record<string, string>, headerFile: { waId: string; name: string } | null): TemplateSend {

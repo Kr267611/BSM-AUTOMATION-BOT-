@@ -1,5 +1,5 @@
-import { Bell, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Sheet, Split, Wrench, type LucideIcon } from "lucide-react";
-import { COMPLAINT_FIELDS, outputsOf, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
+import { Bell, CalendarClock, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Send, Sheet, Split, Wrench, Zap, type LucideIcon } from "lucide-react";
+import { COMPLAINT_FIELDS, isStart, outputsOf, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
 import { silk } from "../cloth.tsx";
 
 export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
@@ -7,13 +7,16 @@ export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
   message: { icon: MessageSquareText, about: "Send a text to the party" },
   question: { icon: HelpCircle, about: "Ask, then wait for the answer" },
   check: { icon: Split, about: "Take a different line for each value" },
-  save: { icon: Save, about: "Keep something on the contact or in the bot" },
+  save: { icon: Save, about: "Keep something on the contact, or for later boxes" },
   sheet: { icon: Sheet, about: "Add a row to a Google Sheet" },
   counter: { icon: Hash, about: "Give the next number, such as a complaint number" },
   alert: { icon: Bell, about: "Tell someone in the team" },
   handover: { icon: Hand, about: "Give the chat to a person and stop" },
   complaint: { icon: Wrench, about: "Write a complaint down and give it a number" },
   goto: { icon: CornerUpRight, about: "Jump to a box that is already there" },
+  trigger: { icon: Zap, about: "What sets this workflow off" },
+  date: { icon: CalendarClock, about: "Work out a date before or after another" },
+  template: { icon: Send, about: "Send an approved WhatsApp template" },
 };
 
 /** The contact's own fields, as people know them. */
@@ -23,7 +26,7 @@ const PLAIN = "var(--thread-plain)";
 
 /** Each answer has its own silk, so that a line can be followed across the canvas. */
 export function threadOf(output: string, index: number): { colour: string; fallback: boolean } {
-  const fallback = output === "noMatch" || output === "noInput" || output === "else";
+  const fallback = output === "noMatch" || output === "noInput" || output === "else" || output === "failed";
   return { colour: fallback ? "var(--thread-off)" : silk(index), fallback };
 }
 
@@ -36,7 +39,7 @@ export function dye({ boxes, lines }: Flow): { boxes: Map<string, string>; lineO
   function lineOf(line: Line) {
     const from = byId.get(line.source);
     if (!from) return { colour: PLAIN, fallback: false };
-    if (line.sourceHandle === "next" && from.type !== "start") return { colour: boxOf(from.id), fallback: false };
+    if (line.sourceHandle === "next" && !isStart(from)) return { colour: boxOf(from.id), fallback: false };
     return threadOf(line.sourceHandle, outputsOf(from).findIndex((o) => o.id === line.sourceHandle));
   }
   function boxOf(id: string): string {
@@ -54,7 +57,7 @@ export function dye({ boxes, lines }: Flow): { boxes: Map<string, string>; lineO
 }
 
 /** One line about boxes that have no text of their own to show. */
-export function summaryOf(box: Box, titleOf: (id: string) => string | null, nameOf: (id: string) => string | null): string {
+export function summaryOf(box: Box, titleOf: (id: string) => string | null, nameOf: (id: string) => string | null, templateOf: (id: string) => string | null): string {
   switch (box.type) {
     case "save": return box.data.field ? `${CONTACT_FIELDS[box.data.field] ?? box.data.field} = ${box.data.value || "(empty)"}` : "Nothing chosen yet";
     case "counter": return box.data.name ? `${box.data.name}: ${box.data.prefix}${"1".padStart(Math.min(box.data.digits || 1, 10), "0")}` : "No counter yet";
@@ -63,6 +66,8 @@ export function summaryOf(box: Box, titleOf: (id: string) => string | null, name
     case "alert": return `${box.data.userIds.map((id) => nameOf(id) ?? "someone who left").join(", ") || "Nobody yet"}: ${box.data.text}`;
     case "handover": return box.data.userId ? `To ${nameOf(box.data.userId) ?? "someone who left"}` : "To the team";
     case "complaint": return (Object.entries(COMPLAINT_FIELDS) as [ComplaintField, string][]).filter(([key]) => box.data[key]).map(([key, name]) => `${name} = ${box.data[key]}`).join("\n") || "Nothing to write down yet";
+    case "date": return `${box.data.saveAs || "(no name yet)"} = ${box.data.amount} ${box.data.unit} ${box.data.way} ${box.data.value || "now"}`;
+    case "template": return `${box.data.templateId ? templateOf(box.data.templateId) ?? "A template that is gone" : "No template chosen yet"}${box.data.to ? `\nto ${box.data.to}` : ""}`;
     default: return "";
   }
 }

@@ -19,9 +19,12 @@ import { ActivityPage, CostsPage } from "./pages/Reports.tsx";
 import { FieldsPage, SegmentsPage } from "./pages/Segments.tsx";
 import { RolesPage, TeamPage } from "./pages/Team.tsx";
 import { TemplateEditorPage } from "./pages/TemplateEditor.tsx";
+import { RunsPage } from "./pages/Runs.tsx";
 import { RepliesPage, TemplatesPage } from "./pages/Templates.tsx";
 import { TriggersPage } from "./pages/Triggers.tsx";
 import { WhatsAppPage } from "./pages/WhatsApp.tsx";
+import { WorkflowAnalyticsPage } from "./pages/WorkflowAnalytics.tsx";
+import { WorkflowsPage } from "./pages/Workflows.tsx";
 import { Session } from "./session.ts";
 import { Button, Loading } from "./ui.tsx";
 
@@ -48,7 +51,11 @@ const router = createBrowserRouter([{
     { path: "/templates/:id", element: <TemplateEditorPage /> },
     { path: "/bots", element: <BotsPage /> },
     { path: "/bots/analytics", element: <BotAnalyticsPage /> },
-    { path: "/bots/:id", element: <Suspense fallback={<Loading />}><Builder /></Suspense> },
+    { path: "/bots/:id", element: <Suspense fallback={<Loading />}><Builder kind="bot" /></Suspense> },
+    { path: "/automations", element: <WorkflowsPage /> },
+    { path: "/automations/analytics", element: <WorkflowAnalyticsPage /> },
+    { path: "/automations/runs", element: <RunsPage /> },
+    { path: "/automations/:id", element: <Suspense fallback={<Loading />}><Builder kind="workflow" /></Suspense> },
     { path: "/costs", element: <CostsPage /> },
     { path: "/activity", element: <ActivityPage /> },
     { path: "/whatsapp", element: <WhatsAppPage /> },

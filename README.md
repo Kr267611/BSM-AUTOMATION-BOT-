@@ -5,7 +5,7 @@ parties on WhatsApp.
 
 **What it does**
 
-The menu has five parts, and each page shows its path at the top.
+The menu has six parts, and each page shows its path at the top.
 
 - **Dashboard**: messages of today, new contacts by day, what campaigns reached, what parties tapped, and what waits for you
 - **Channels**
@@ -21,9 +21,14 @@ The menu has five parts, and each page shows its path at the top.
 - **Chatbots**: a canvas with messages, questions, conditions, saved values, Google Sheet rows, team alerts, complaints, jumps and
   handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Two bots come ready:
   "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk. *Analytics* shows what each bot did
+- **Automations**: workflows on the same kind of canvas, which run by themselves
+  - They start when another program or a Google Sheet sends data to their address, or when something happens here, such as a
+    closed complaint. Then they check values, work out dates, send approved templates, add sheet rows and alert the team
+  - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days and can go on with a
+    failed one where it stopped. *Analytics* counts runs and the messages that were delivered and read
 - **Workspace**: the team, what each role may see or change, Google Sheets, and who did what
 
-**Not built:** automations, payments, ads and mini-apps. See the
+**Not built:** payments, ads and mini-apps. See the
 [first design](docs/superpowers/specs/2026-12-25-whatsapp-platform-design.md) for the reasons behind the bot part.
 
 ## Run it on a computer
@@ -67,6 +72,8 @@ com.bot. **Workspace**, then **Google Sheets** shows the email to share sheets w
 - Only one system may answer a number. Before switching a bot on here, switch off the same bot in com.bot or elsewhere, or
   parties get two replies.
 - WhatsApp allows free text only within 24 hours of the party's last message. Bots answer inside that time by nature.
+- Whoever has the address of a workflow can start it. If it gets into the wrong hands, make a new one in its Start box.
+- A free server that sleeps can miss what others send to it. Use one that is always on before real parties depend on it.
 - Sending through com.bot is not built. Messages from com.bot can come in; replies go out through Meta.
 
 ## Check a change

@@ -198,7 +198,7 @@ contactRoutes.post("/fields", async (req, res) => {
   const body = read(FieldBody, req.body);
   const key = keyFrom(body.label);
   if (!NAME.test(key)) throw new HttpError(422, "Write the field's name with English letters.");
-  if ((BUILT_IN_WORDS as readonly string[]).includes(key)) throw new HttpError(409, `"${body.label}" is there already.`);
+  if (BUILT_IN_WORDS.includes(key)) throw new HttpError(409, `"${body.label}" is there already.`);
   try { await Field.create({ ...body, key }); } catch (e) { throw isDuplicate(e) ? new HttpError(409, `There is already a field "${body.label}".`) : e; }
   await record(me(res), `Added the contact field ${body.label}`, "/contacts/fields");
   res.status(201).json({ key, ...body } satisfies FieldDef);

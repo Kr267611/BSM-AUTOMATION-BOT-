@@ -1,5 +1,5 @@
 import { ENGAGEMENT } from "../../../shared/flow.ts";
-import { Alert, Complaint, Contact, Message, Receiver, Session, type ContactDoc } from "../models.ts";
+import { Alert, Complaint, Contact, Message, Receiver, Session, WorkflowRun, type ContactDoc } from "../models.ts";
 import { contactData, tell } from "./hooks.ts";
 
 export const WINDOW_MS = 24 * 3600_000;
@@ -39,6 +39,7 @@ async function merge(from: ContactDoc, into: ContactDoc) {
   await Message.updateMany({ contactId: from._id }, { contactId: into._id });
   await Alert.updateMany({ contactId: from._id }, { contactId: into._id });
   await Complaint.updateMany({ contactId: from._id }, { contactId: into._id });
+  await WorkflowRun.updateMany({ contactId: from._id }, { contactId: into._id });
   await Session.deleteOne({ contactId: from._id });
   await Receiver.deleteMany({ contactId: from._id });
   await Contact.deleteOne({ _id: from._id });

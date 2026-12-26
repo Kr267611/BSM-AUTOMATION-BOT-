@@ -1,14 +1,14 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, useUpdateNodeInternals, type EdgeProps, type NodeProps } from "@xyflow/react";
 import { CircleAlert, Copy, Trash2, X } from "lucide-react";
-import { boxTitle, outputsOf, type Box } from "../../../shared/flow.ts";
+import { boxTitle, incomingWords, isStart, outputsOf, type Box } from "../../../shared/flow.ts";
 import { BOX_INFO, summaryOf, threadOf } from "./boxInfo.ts";
 import { useCanvas, type BoxNode, type Thread } from "./canvas.ts";
 
 export const BoxCard = memo(function BoxCard({ id, data: { box }, selected }: NodeProps<BoxNode>) {
   const tools = useCanvas();
   const outputs = outputsOf(box);
-  const single = outputs.length === 1 && outputs[0]!.id === "next" && box.type !== "question" && box.type !== "start";
+  const single = outputs.length === 1 && outputs[0]!.id === "next" && box.type !== "question" && !isStart(box);
   const update = useUpdateNodeInternals();
   const shape = outputs.map((o) => o.id).join();
   const drawn = useRef(shape);
@@ -23,12 +23,12 @@ export const BoxCard = memo(function BoxCard({ id, data: { box }, selected }: No
   const errors = problems.filter((p) => p.level === "error");
   const Icon = BOX_INFO[box.type].icon;
   return (
-    <div className={`box box-${box.type} ${selected ? "box-selected" : ""} ${errors.length ? "box-wrong" : ""} ${tools.waitingAt === id ? "box-waiting" : ""}`} style={{ "--colour": tools.dyes.get(id) } as CSSProperties}>
+    <div className={`box box-${isStart(box) ? "start" : box.type} ${selected ? "box-selected" : ""} ${errors.length ? "box-wrong" : ""} ${tools.marked.has(id) ? "box-marked" : ""}`} style={{ "--colour": tools.dyes.get(id) } as CSSProperties}>
       <div className="box-head">
         <i><Icon size={16} aria-hidden /></i><span>{boxTitle(box)}</span>
         {problems.length > 0 && <CircleAlert size={15} className={errors.length ? "bad" : "warn"} aria-label={problems.map((p) => p.text).join(" ")}><title>{problems.map((p) => p.text).join("\n")}</title></CircleAlert>}
       </div>
-      {box.type !== "start" && (
+      {!isStart(box) && (
         <div className="box-tools nodrag">
           <button type="button" title="Copy box" aria-label={`Copy ${boxTitle(box)}`} onClick={(e) => { e.stopPropagation(); tools.copy(id); }}><Copy size={13} /></button>
           <button type="button" title="Delete box" aria-label={`Delete ${boxTitle(box)}`} onClick={(e) => { e.stopPropagation(); tools.remove(id); }}><Trash2 size={13} /></button>
@@ -45,17 +45,18 @@ export const BoxCard = memo(function BoxCard({ id, data: { box }, selected }: No
         </ul>
       )}
       {single && <Dot box={box} output={outputs[0]!} index={0} />}
-      {box.type !== "start" && <Handle type="target" position={Position.Left} className="dot-in" />}
+      {!isStart(box) && <Handle type="target" position={Position.Left} className="dot-in" />}
     </div>
   );
 });
 
 function Body({ box }: { box: Box }) {
-  const { titleOf, people } = useCanvas();
+  const { titleOf, people, templates } = useCanvas();
   if (box.type === "start") return <p className="box-note">{{ exact: "When a party taps or writes exactly:", contains: "When a message has the word:", firstOfDay: "When a party writes:" }[box.data.match]}</p>;
+  if (box.type === "trigger") return box.data.on === "webhook" ? <><p className="box-note">Another program sends:</p><p className="box-text">{incomingWords(box.data).join(", ") || <em>No fields yet</em>}</p></> : <p className="box-note">Starts by itself when this happens:</p>;
   if (box.type === "message" || box.type === "question") return <p className="box-text">{box.data.text || <em>No text yet</em>}</p>;
   if (box.type === "check") return <p className="box-note">When {box.data.value || "(nothing chosen)"}</p>;
-  return <p className="box-text">{summaryOf(box, titleOf, (id) => people.find((p) => p.id === id)?.name ?? null)}</p>;
+  return <p className="box-text">{summaryOf(box, titleOf, (id) => people.find((p) => p.id === id)?.name ?? null, (id) => templates.find((t) => t.id === id)?.name ?? null)}</p>;
 }
 
 /** The end of a line. Drag it to a box, or click it to add the next box here. */
@@ -63,7 +64,7 @@ function Dot({ box, output, index }: { box: Box; output: { id: string; label: st
   const { connected, addAfter } = useCanvas();
   const free = !connected.has(`${box.id}:${output.id}`);
   // "Next" takes the colour that runs through the box.
-  const colour = output.id === "next" && box.type !== "start" ? undefined : threadOf(output.id, index).colour;
+  const colour = output.id === "next" && !isStart(box) ? undefined : threadOf(output.id, index).colour;
   return (
     <Handle type="source" id={output.id} position={Position.Right} className={`dot-out ${free ? "dot-free" : ""}`} style={colour ? { "--colour": colour } as CSSProperties : undefined}
       title={free ? "Click to add the next box, or drag to a box" : "Drag to another box to move this line"}

@@ -5,7 +5,7 @@ import type { Chat, SavedReply as SavedReplyRow } from "../../../shared/api.ts";
 import { LIMITS } from "../../../shared/flow.ts";
 import type { SlotValue } from "../../../shared/template.ts";
 import { HttpError, idOf, me, mayHere, read, requireAccess } from "../http.ts";
-import { Bot, Complaint, Contact, File, Message, SavedReply, Session, User, type ContactDoc } from "../models.ts";
+import { Bot, Complaint, Contact, File, Message, SavedReply, Session, User, Workflow, type ContactDoc } from "../models.ts";
 import { record } from "../services/activity.ts";
 import { assertReady, headerFor, sendTemplate } from "../services/campaigns.ts";
 import { markDone, WINDOW_MS, windowOpen } from "../services/contacts.ts";
@@ -94,17 +94,18 @@ export function chatRoutes(deps: Deps) {
       Message.find({ contactId: contact._id }).sort({ at: -1, _id: -1 }).limit(200),
       Complaint.find({ contactId: contact._id }).sort({ createdAt: -1 }).limit(20).lean(),
     ]);
-    const [people, bots] = await Promise.all([
+    const [people, bots, workflows] = await Promise.all([
       User.find({ _id: { $in: messages.map((m) => m.userId).filter(Boolean) } }).select("name").lean(), Bot.find({ _id: { $in: messages.map((m) => m.botId).filter(Boolean) } }).select("name").lean(),
+      Workflow.find({ _id: { $in: messages.map((m) => m.workflowId).filter(Boolean) } }).select("name").lean(),
     ]);
-    const names = new Map([...people, ...bots].map((x) => [String(x._id), x.name]));
+    const names = new Map([...people, ...bots, ...workflows].map((x) => [String(x._id), x.name]));
     return {
       contact: contactRow(contact),
       openUntil: windowOpen(contact, deps.now()) ? new Date(contact.lastInboundAt!.getTime() + WINDOW_MS).toISOString() : null,
       complaints: complaints.map((c) => ({ id: String(c._id), no: c.no, status: c.status })),
       messages: messages.reverse().map((m) => ({
         id: String(m._id), direction: m.direction, kind: m.kind, text: m.text, options: m.options ?? [], status: m.status, error: m.error ?? null, at: m.at.toISOString(),
-        by: m.campaignId ? "Campaign" : names.get(String(m.userId ?? m.botId)) ?? null,
+        by: m.campaignId ? "Campaign" : names.get(String(m.userId ?? m.botId ?? m.workflowId)) ?? null,
         file: m.file && (m.file.fileId || m.file.waId) ? { url: `/api/files/${m._id}`, mime: m.file.mime, name: m.file.name } : null,
       })),
     };

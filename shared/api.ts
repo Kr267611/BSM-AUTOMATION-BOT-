@@ -1,7 +1,7 @@
 /** What the server answers, for both sides. Dates are ISO texts. */
 import type { Access } from "./access.ts";
 import type { FieldDef, Filter } from "./contacts.ts";
-import type { BoxType, Flow, Problem, StartMatch } from "./flow.ts";
+import type { BoxType, Flow, Problem, StartMatch, TriggerOn } from "./flow.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "./template.ts";
 
 export type Role = "Admin" | "MIS" | "Sales" | "CRM";
@@ -77,7 +77,7 @@ export type Costs = {
 export type ActivityRow = { id: string; who: string; text: string; path: string | null; at: string };
 
 export const HOOK_EVENTS = {
-  "contact.added": "A new contact", "contact.changed": "A contact changes", "message.received": "A party writes or taps", "complaint.added": "A new complaint", "complaint.changed": "A complaint changes",
+  "contact.added": "A new contact", "contact.changed": "A contact changes", "message.received": "A party writes or taps", "complaint.added": "A new complaint", "complaint.changed": "A complaint changes", "complaint.closed": "A complaint is closed",
 } as const;
 export type HookEvent = keyof typeof HOOK_EVENTS;
 export type Hook = { id: string; name: string; url: string; events: HookEvent[]; active: boolean; secret: string; lastError: string | null; waiting: number };
@@ -108,6 +108,29 @@ export type BotStats = {
   /** `active` is null for a bot that was deleted. */
   bots: { id: string; name: string; active: boolean | null; replies: number; people: number; failed: number }[];
   taps: { text: string; count: number; people: number }[];
+};
+
+/** `branches`: how many ways its widest check goes. `templates`: the names of what it sends. */
+export type WorkflowRow = {
+  id: string; name: string; active: boolean; on: TriggerOn; uses: BoxType[]; branches: number; templates: string[]; errors: number; updatedAt: string;
+  lastRun: { at: string; status: RunStatus; error: string | null } | null;
+};
+/** `address`: where another program sends its data. Only for people who may change workflows. */
+export type WorkflowFull = BotFull & { address: string | null };
+/** What the last call to a workflow's address brought. */
+export type Sample = { data: Record<string, string>; at: string } | null;
+export type RunStatus = "waiting" | "running" | "done" | "failed";
+/** One box that a run came through, and what it did there. `message`: the text that went out. */
+export type RunStep = { boxId: string; title: string; text: string; message?: string };
+export type RunRow = {
+  id: string; workflow: { id: string; name: string }; contact: { id: string; name: string; phone: string | null } | null; status: RunStatus; error: string | null;
+  data: Record<string, string>; steps: RunStep[]; at: string; nextTryAt: string | null;
+};
+export type RunPage = { items: RunRow[]; more: boolean };
+export type WorkflowStats = {
+  runs: number; failed: number; messages: { sent: number; delivered: number; read: number }; days: Days;
+  /** `active` is null for a workflow that was deleted. */
+  workflows: { id: string; name: string; active: boolean | null; runs: number; failed: number; sent: number }[];
 };
 
 export type Settings = {
