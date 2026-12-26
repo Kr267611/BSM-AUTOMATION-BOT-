@@ -1,13 +1,18 @@
 import { LIMITS } from "../../../shared/flow.ts";
 import type { Out } from "../engine/run.ts";
+import { graph, MetaError, type MetaConfig } from "./graph.ts";
 
 export type Recipient = { phone: string | null; waUserId: string | null };
+export type FileKind = "image" | "video" | "audio" | "document";
+export type TemplateSend = { name: string; language: { code: string }; components: object[] };
+/** Text with or without buttons, a template, or a file that is already at WhatsApp. */
+export type Content = Out | { template: TemplateSend } | { file: { kind: FileKind; waId: string; caption: string; name: string } };
 
 export interface Sender {
   /** False when no WhatsApp connection is set up. */
   ready: boolean;
   /** Returns WhatsApp's ID for the message. Throws with a readable reason. */
-  send(to: Recipient, out: Out): Promise<{ id: string }>;
+  send(to: Recipient, content: Content): Promise<{ id: string }>;
 }
 
 export const noSender: Sender = {
@@ -15,39 +20,30 @@ export const noSender: Sender = {
   send: async () => { throw new Error("Sending is not set up: add the Meta connection in the server settings"); },
 };
 
-export function metaSender(config: { token: string; phoneNumberId: string; version: string; baseUrl?: string; fetchFn?: typeof fetch }): Sender {
-  const { token, phoneNumberId, version, baseUrl = "https://graph.facebook.com", fetchFn = fetch } = config;
+export function metaSender(config: MetaConfig): Sender {
+  const call = graph(config);
   return {
     ready: true,
-    async send(to, out) {
-      const res = await fetchFn(`${baseUrl}/${version}/${phoneNumberId}/messages`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          ...(to.phone ? { to: to.phone } : { recipient: to.waUserId }),
-          ...content(out),
-        }),
-        signal: AbortSignal.timeout(15_000),
+    async send(to, content) {
+      const reply = await call<{ messages?: { id: string }[] }>("POST", `${config.phoneNumberId}/messages`, {
+        json: { messaging_product: "whatsapp", recipient_type: "individual", ...(to.phone ? { to: to.phone } : { recipient: to.waUserId }), ...payload(content) },
       });
-      const reply = await res.json().catch(() => null) as MetaReply | null;
-      const id = reply?.messages?.[0]?.id;
-      if (!res.ok || !id) {
-        const e = reply?.error;
-        throw new Error([e?.message ?? `WhatsApp answered ${res.status}`, e?.error_data?.details].filter(Boolean).join(": "));
-      }
+      const id = reply.messages?.[0]?.id;
+      if (!id) throw new MetaError("WhatsApp did not confirm the message", null);
       return { id };
     },
   };
 }
 
-type MetaReply = { messages?: { id: string }[]; error?: { message?: string; error_data?: { details?: string } } };
-
-function content(out: Out) {
-  const options = out.options ?? [];
-  if (!options.length) return { type: "text", text: { body: out.text.slice(0, LIMITS.text), preview_url: true } };
-  const body = { text: out.text.slice(0, LIMITS.textWithOptions) };
+function payload(content: Content) {
+  if ("template" in content) return { type: "template", template: content.template };
+  if ("file" in content) {
+    const { kind, waId, caption, name } = content.file;
+    return { type: kind, [kind]: { id: waId, ...(caption && kind !== "audio" ? { caption } : {}), ...(kind === "document" ? { filename: name } : {}) } };
+  }
+  const options = content.options ?? [];
+  if (!options.length) return { type: "text", text: { body: content.text.slice(0, LIMITS.text), preview_url: true } };
+  const body = { text: content.text.slice(0, LIMITS.textWithOptions) };
   return {
     type: "interactive",
     interactive: options.length <= LIMITS.buttons

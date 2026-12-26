@@ -1,15 +1,22 @@
 import type { Sheets } from "./routes/settings.ts";
+import { runCampaigns } from "./services/campaigns.ts";
 import { endWaits, type Deps } from "./services/conversation.ts";
+import { runHookCalls } from "./services/hooks.ts";
 import { runSheetRows } from "./services/sheets.ts";
+import { checkPending } from "./services/templates.ts";
 import { retryCalls } from "./services/webhooks.ts";
 
-/** Repeats each background job, one round after the other. Returns a function that stops them. */
-export function startJobs(deps: Deps, sheets: Sheets): () => void {
+/** Repeats each background job, one round after the other. Returns a function that stops them and waits for the rounds that are running. */
+export function startJobs(deps: Deps, sheets: Sheets): () => Promise<unknown> {
   const timers = new Set<NodeJS.Timeout>();
+  const running = new Set<Promise<void>>();
   let stopped = false;
   const every = (seconds: number, name: string, job: () => Promise<void>) => {
     const round = async () => {
-      try { await job(); } catch (e) { console.error(`job "${name}"`, e); }
+      const work = job().catch((e: unknown) => console.error(`job "${name}"`, e));
+      running.add(work);
+      await work;
+      running.delete(work);
       if (stopped) return;
       const timer = setTimeout(() => { timers.delete(timer); void round(); }, seconds * 1000);
       timers.add(timer);
@@ -18,6 +25,9 @@ export function startJobs(deps: Deps, sheets: Sheets): () => void {
   };
   every(10, "questions without a reply", () => endWaits(deps));
   every(30, "unfinished webhook calls", () => retryCalls(deps));
+  every(5, "campaigns", () => runCampaigns(deps, () => stopped));
+  every(5, "calls to other apps", () => runHookCalls());
+  every(300, "templates that wait for Meta", () => checkPending(deps.account));
   if (sheets) every(3, "Google Sheet rows", () => runSheetRows(sheets.client));
-  return () => { stopped = true; timers.forEach(clearTimeout); };
+  return () => { stopped = true; timers.forEach(clearTimeout); return Promise.all(running); };
 }

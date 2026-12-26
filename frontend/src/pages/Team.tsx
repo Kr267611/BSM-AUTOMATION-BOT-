@@ -1,15 +1,14 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { Pencil, Plus } from "lucide-react";
+import { AREAS, type Access, type Area, type Level } from "../../../shared/access.ts";
 import type { Person, Role } from "../../../shared/api.ts";
 import { api } from "../api.ts";
-import { Button, Dialog, ErrorNote, Field, IconButton, Initials, Loading, messageOf, phoneText, useLoad } from "../ui.tsx";
+import { Button, Dialog, ErrorNote, Field, IconButton, Initials, Loading, messageOf, phoneText, Tabs, useAction, useLoad } from "../ui.tsx";
 
 const ROLES: Record<Role, string> = {
-  Admin: "Everything, including the team",
-  MIS: "Bots, connections and every chat",
-  Sales: "Only the chats given to them",
-  CRM: "Only the chats given to them",
+  Admin: "Everything, including the team", MIS: "What the page Roles says", Sales: "What the page Roles says", CRM: "What the page Roles says",
 };
+const TABS: [string, string][] = [["/team", "People"], ["/team/roles", "Roles"]];
 
 export function TeamPage() {
   const { data, error, reload } = useLoad(useCallback(() => api<Person[]>("GET", "/team"), []));
@@ -17,6 +16,7 @@ export function TeamPage() {
   return (
     <div className="page">
       <header className="page-head"><h1>Team</h1><Button look="main" onClick={() => setEditing("new")}><Plus size={17} /> Add person</Button></header>
+      <Tabs items={TABS} />
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : (
         <div className="scroll">
@@ -25,7 +25,7 @@ export function TeamPage() {
             <tbody>
               {data.map((p) => (
                 <tr key={p.id} className={p.active ? "" : "off"}>
-                  <td><span className="who"><Initials name={p.name} /><strong>{p.name}</strong></span></td><td>{p.email}</td><td className="nowrap">{p.phone && phoneText(p.phone)}</td><td>{p.role}<p className="muted small">{ROLES[p.role]}</p></td><td className="nowrap">{p.active ? <span className="badge badge-on">Can log in</span> : <span className="badge">Switched off</span>}</td>
+                  <td><span className="who"><Initials name={p.name} /><strong>{p.name}</strong></span></td><td>{p.email}</td><td className="nowrap">{p.phone && phoneText(p.phone)}</td><td>{p.role}</td><td className="nowrap">{p.active ? <span className="badge badge-on">Can log in</span> : <span className="badge">Switched off</span>}</td>
                   <td className="actions"><IconButton label={`Edit ${p.name}`} onClick={() => setEditing(p)}><Pencil size={16} /></IconButton></td>
                 </tr>
               ))}
@@ -67,5 +67,43 @@ function PersonDialog({ person, onClose, onSaved }: { person: Person | null; onC
         <Button look="main" type="submit">{person ? "Save changes" : "Add person"}</Button>
       </form>
     </Dialog>
+  );
+}
+
+type Roles = Record<Exclude<Role, "Admin">, Access>;
+const LEVELS: Record<Level, string> = { no: "No", see: "See", change: "Change" };
+
+/** What each role may see and change. Each choice counts at once. */
+export function RolesPage() {
+  const { data, error, reload, setData } = useLoad(useCallback(() => api<Roles>("GET", "/team/roles"), []));
+  const { error: failed, run } = useAction();
+  const roles = Object.keys(data ?? {}) as (keyof Roles)[];
+  function set(role: keyof Roles, area: Area, level: Level) {
+    const access = { ...data![role], [area]: level };
+    setData((all) => all && { ...all, [role]: access });
+    void run(() => api("PUT", `/team/roles/${role}`, access)).then((ok) => { if (!ok) void reload(); });
+  }
+  return (
+    <div className="page">
+      <h1>Team</h1>
+      <Tabs items={TABS} />
+      {(error || failed) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
+      <p className="muted">An Admin may do everything. For the others, choose here. A change counts from the next page they open.</p>
+      {!data ? !error && <Loading /> : (
+        <div className="scroll">
+          <table className="roles">
+            <thead><tr><th>Part of the app</th>{roles.map((r) => <th key={r}>{r}</th>)}</tr></thead>
+            <tbody>
+              {(Object.entries(AREAS) as [Area, (typeof AREAS)[Area]][]).map(([area, { name, about, levels }]) => (
+                <tr key={area}>
+                  <td><strong>{name}</strong><p className="muted small">{about}</p></td>
+                  {roles.map((r) => <td key={r}><select aria-label={`${name} for ${r}`} className={`level-${data[r][area]}`} value={data[r][area]} onChange={(e) => set(r, area, e.target.value as Level)}>{levels.map((l) => <option key={l} value={l}>{LEVELS[l]}</option>)}</select></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

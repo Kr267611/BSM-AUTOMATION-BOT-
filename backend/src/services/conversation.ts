@@ -2,14 +2,24 @@
 import type { Flow } from "../../../shared/flow.ts";
 import { normalise } from "../../../shared/words.ts";
 import { pickNext } from "../engine/pick.ts";
-import { resumeFlow, startFlow, type Out, type Ports, type State } from "../engine/run.ts";
-import { Alert, Bot, Contact, Counter, Message, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
+import { resumeFlow, startFlow, type Ports, type State } from "../engine/run.ts";
+import { Alert, Bot, Contact, Message, Receiver, Session, SheetRow, User, type ContactDoc, type MessageDoc } from "../models.ts";
+import type { Account } from "../whatsapp/account.ts";
 import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
 import type { Sender } from "../whatsapp/sender.ts";
-import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, WINDOW_MS, windowOpen } from "./contacts.ts";
+import { addComplaint, nextNumber } from "./complaints.ts";
+import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, touch, WINDOW_MS, windowOpen } from "./contacts.ts";
+import { priceOf } from "./costs.ts";
+import { keepFile } from "./files.ts";
+import { contactData, tell } from "./hooks.ts";
+import { sendText } from "./outbox.ts";
 
 export interface Deps {
   sender: Sender;
+  /** Null when no WhatsApp connection is set up. */
+  account?: Account | null;
+  /** The address of this app, for links in Google Sheets. */
+  siteUrl?: string;
   now: () => Date;
   /** Our number's ID at Meta. Calls about other numbers on the account are skipped. */
   phoneNumberId?: string;
@@ -24,12 +34,15 @@ export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
     const message = await logIncoming(contact, e);
     if (!message) return;
 
+    // A voice note is no answer to "send a photo".
+    const said = e.file && !e.file.mime.startsWith("audio/") ? { ...e.said, link: fileLink(String(message._id), deps) } : e.said;
+    await noteReply(contact, e);
     const before = contact.lastInboundAt ?? null;
     if (!before || e.at > before) contact.lastInboundAt = e.at;
     let replied = false;
     const watched: Deps = { ...deps, sender: { ...deps.sender, send: async (to, out) => { const done = await deps.sender.send(to, out); replied = true; return done; } } };
     try {
-      if (deps.now().getTime() - e.at.getTime() < WINDOW_MS) await answer(contact, e, before, watched);
+      if (deps.now().getTime() - e.at.getTime() < WINDOW_MS) await answer(contact, { ...e, said }, before, watched);
     } catch (error) {
       // The call is tried again later. Once a reply has gone out, that would send it a second time.
       if (replied) await Message.updateOne({ _id: message._id }, { handled: true });
@@ -38,8 +51,28 @@ export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
     }
 
     await touch(contact, e.said.text || "(photo, voice note or file)", e.at);
+    await Contact.updateOne({ _id: contact._id }, { $inc: { unread: 1 } });
     await Message.updateOne({ _id: message._id }, { handled: true });
+    await tell("message.received", { kind: e.said.kind, text: e.said.text, contact: contactData(contact) });
   });
+}
+
+/** A link to the photo or file of a message. It opens for people who are logged in. */
+const FILE_PATH = "/api/files/";
+const fileLink = (messageId: string, deps: Deps) => `${deps.siteUrl ?? ""}${FILE_PATH}${messageId}`;
+export const messageIdIn = (link: string) => (link.includes(FILE_PATH) ? /[a-f0-9]{24}$/.exec(link.trim())?.[0] ?? null : null);
+
+/** Whoever writes within three days of a campaign's message is counted as answering it. */
+const ANSWER_MS = 3 * WINDOW_MS;
+
+async function noteReply(contact: ContactDoc, e: IncomingMessage) {
+  const ours = { contactId: contact._id, campaignId: { $ne: null } };
+  const answered = (e.replyTo ? await Message.findOne({ ...ours, waMessageId: e.replyTo }) : null)
+    ?? await Message.findOne({ ...ours, status: { $ne: "failed" }, at: { $gte: new Date(e.at.getTime() - ANSWER_MS), $lte: e.at } }).sort({ at: -1 });
+  if (!answered) return;
+  const receiver = { campaignId: answered.campaignId, contactId: contact._id };
+  await Receiver.updateOne({ ...receiver, repliedAt: null }, { repliedAt: e.at, reply: e.said.text.slice(0, 500) || "(photo, voice note or file)" });
+  if (e.said.kind === "button") await Receiver.updateOne({ ...receiver, tapped: "" }, { tapped: e.said.text });
 }
 
 /** Null when this message was dealt with before: WhatsApp repeats a delivery it thinks we missed. */
@@ -47,7 +80,7 @@ async function logIncoming(contact: ContactDoc, e: IncomingMessage): Promise<Mes
   const seen = await Message.findOne({ waMessageId: e.id });
   if (seen) return seen.handled ? null : seen;
   try {
-    return await Message.create({ contactId: contact._id, direction: "in", kind: e.said.kind, text: e.said.text, waMessageId: e.id, status: "received", handled: false, at: e.at });
+    return await Message.create({ contactId: contact._id, direction: "in", kind: e.said.kind, text: e.said.text, file: e.file ? { waId: e.file.waId, mime: e.file.mime, name: e.file.name } : null, waMessageId: e.id, status: "received", handled: false, at: e.at });
   } catch (error) {
     if (isDuplicate(error)) return null;
     throw error;
@@ -114,10 +147,11 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
   return {
     fields: () => fieldsOf(contact),
     now: deps.now,
-    send: (out) => sendOut(contact, out, botId, deps),
+    send: async (out) => { await sendText(contact, out, { botId }, deps); },
     async saveContact(field, value) {
       setField(contact, field, value, deps.now());
       await contact.save();
+      await tell("contact.changed", contactData(contact));
     },
     nextNumber,
     async addSheetRow(row) { await SheetRow.create(row); },
@@ -126,7 +160,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
         await Alert.create({ userId: user._id, contactId: contact._id, text: text.trim() || "(no text)", at: deps.now() });
         // Free text reaches a team member only if they wrote to this number within 24 hours. The app shows every alert.
         const theirs = user.phone ? await Contact.findOne({ phone: user.phone }) : null;
-        if (theirs && windowOpen(theirs, deps.now())) await sendOut(theirs, { text }, botId, deps);
+        if (theirs && windowOpen(theirs, deps.now())) await sendText(theirs, { text }, { botId }, deps);
       }
     },
     async handover(userId) {
@@ -135,23 +169,13 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
       contact.handoverUntil = new Date(deps.now().getTime() + WINDOW_MS);
       await contact.save();
     },
+    async addComplaint({ photo, ...complaint }) {
+      const photoId = messageIdIn(photo);
+      // Without our own copy, the photo would be gone in some days. The complaint counts even when that fails.
+      if (photoId) await keepFile(photoId, deps.account).catch((e) => console.error("complaint photo", e));
+      return (await addComplaint(contact, { ...complaint, photoId })).no;
+    },
   };
-}
-
-/** Sends and logs one message. A failure is kept on the message, so that the bot carries on with its other boxes. */
-async function sendOut(contact: ContactDoc, out: Out, botId: string, deps: Deps) {
-  const message = await Message.create({
-    contactId: contact._id, direction: "out", kind: "text", text: out.text, options: out.options?.map((o) => o.label), botId, status: "sending", at: deps.now(),
-  });
-  try {
-    if (!out.text.trim()) throw new Error("The message was empty, because the values in it were empty");
-    if (!windowOpen(contact, deps.now())) throw new Error("The party last wrote more than 24 hours ago, so only a template can be sent");
-    const { id } = await deps.sender.send({ phone: contact.phone ?? null, waUserId: contact.waUserId ?? null }, out);
-    await Message.updateOne({ _id: message._id }, { status: "sent", waMessageId: id });
-  } catch (e) {
-    await Message.updateOne({ _id: message._id }, { status: "failed", error: e instanceof Error ? e.message : String(e) });
-  }
-  await touch(contact, out.text, deps.now());
 }
 
 const RANK = { received: 0, sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
@@ -159,19 +183,10 @@ const RANK = { received: 0, sending: 0, sent: 1, delivered: 2, read: 3, failed: 
 /** Updates can arrive in any order, so a message only ever moves forward. */
 export async function handleStatus(e: StatusUpdate) {
   const earlier = (Object.keys(RANK) as (keyof typeof RANK)[]).filter((s) => RANK[s] < RANK[e.status] && !(e.status === "failed" && s === "read"));
-  await Message.updateOne({ waMessageId: e.id, direction: "out", status: { $in: earlier } }, { status: e.status, error: e.error });
-}
-
-async function nextNumber(name: string): Promise<number> {
-  const next = () => Counter.findOneAndUpdate({ _id: name }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after" });
-  const counter = await next().catch((e) => { if (isDuplicate(e)) return next(); throw e; });
-  return counter!.value;
-}
-
-async function touch(contact: ContactDoc, text: string, at: Date) {
-  contact.lastMessage = text.slice(0, 200);
-  if (!contact.lastMessageAt || at > contact.lastMessageAt) contact.lastMessageAt = at;
-  await contact.save();
+  const moved = await Message.findOneAndUpdate({ waMessageId: e.id, direction: "out", status: { $in: earlier } }, { status: e.status, error: e.error });
+  if (moved?.campaignId) await Receiver.updateOne({ campaignId: moved.campaignId, contactId: moved.contactId }, { status: e.status, error: e.error });
+  // WhatsApp charges for messages that arrive.
+  if (e.billing && (e.status === "delivered" || e.status === "read")) await Message.updateOne({ waMessageId: e.id, cost: null }, { billedAs: e.billing.kind, cost: await priceOf(e.billing) });
 }
 
 function indianDay(at: Date): string {

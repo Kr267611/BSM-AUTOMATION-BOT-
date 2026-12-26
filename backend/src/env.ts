@@ -9,11 +9,15 @@ const Env = z.object({
   MONGO_DB: z.string().regex(/^[\w-]{1,38}$/).default("bsm_automation_bot"),
   JWT_SECRET: z.string().min(32),
   PUBLIC_URL: text,
+  /** Set by Render itself. Used when PUBLIC_URL is empty. */
+  RENDER_EXTERNAL_URL: text,
   NODE_ENV: text,
   ADMIN_EMAIL: text,
   ADMIN_PASSWORD: text,
   META_ACCESS_TOKEN: text,
   META_PHONE_NUMBER_ID: text,
+  /** The WhatsApp Business account, which owns the templates. */
+  META_BUSINESS_ACCOUNT_ID: text,
   META_APP_SECRET: text,
   META_VERIFY_TOKEN: text,
   META_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v26.0"),

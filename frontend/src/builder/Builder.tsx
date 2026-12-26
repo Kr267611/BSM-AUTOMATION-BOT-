@@ -5,6 +5,7 @@ import { Link, useBlocker, useParams } from "react-router-dom";
 import type { BotFull, PersonName } from "../../../shared/api.ts";
 import { boxTitle, outputsOf, validateFlow, type Box, type BoxType, type Problem } from "../../../shared/flow.ts";
 import { api, ApiFailure } from "../api.ts";
+import { useMay } from "../session.ts";
 import { Button, Dialog, ErrorNote, IconButton, Loading, messageOf, plural, Toggle, useLoad } from "../ui.tsx";
 import { AddMenu } from "./AddMenu.tsx";
 import { BoxCard, ThreadLine } from "./BoxCard.tsx";
@@ -28,6 +29,7 @@ export default function BuilderPage() {
 type Snapshot = { nodes: BoxNode[]; threads: Thread[]; reason: string };
 
 function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
+  const change = useMay()("bots", "change");
   const [name, setName] = useState(first.name);
   const [active, setActive] = useState(first.active);
   const [version, setVersion] = useState(first.version);
@@ -50,7 +52,8 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
   const problems = useMemo(() => validateFlow(flow), [flow]);
   const errors = problems.filter((p) => p.level === "error").length;
   const dyes = useMemo(() => dye(flow), [flow]);
-  const dirty = saved !== JSON.stringify([name, flow]);
+  // Whoever may only look can move things and test, but has nothing to save.
+  const dirty = change && saved !== JSON.stringify([name, flow]);
   const chosen = nodes.filter((n) => n.selected);
   const selected = chosen.length === 1 ? chosen[0]!.data.box : null;
 
@@ -179,12 +182,12 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
     const keys = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return;
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
-      if (e.key === "s") { e.preventDefault(); if (!busy) void save(); }
+      if (e.key === "s") { e.preventDefault(); if (!busy && change) void save(); }
       if (e.key === "z" && !typing) { e.preventDefault(); undo(); }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [save, undo, busy]);
+  }, [save, undo, busy, change]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
@@ -204,8 +207,8 @@ function Builder({ first, people }: { first: BotFull; people: PersonName[] }) {
         </Button>
         <IconButton label="Undo" disabled={!past.length} onClick={undo}><Undo2 size={18} /></IconButton>
         <Button aria-pressed={testing} onClick={() => setTesting(!testing)}><Smartphone size={16} /> Test</Button>
-        <Button look="main" disabled={!dirty || !name.trim()} busy={busy} onClick={save}>{dirty ? "Save" : "Saved"}</Button>
-        <span className="live"><Toggle on={active} busy={busy} label={active ? "Bot is on" : "Bot is off"} onChange={switchTo} />{active ? "On" : "Off"}</span>
+        {change && <Button look="main" disabled={!dirty || !name.trim()} busy={busy} onClick={save}>{dirty ? "Save" : "Saved"}</Button>}
+        <span className="live">{change && <Toggle on={active} busy={busy} label={active ? "Bot is on" : "Bot is off"} onChange={switchTo} />}{active ? "On" : "Off"}</span>
       </header>
 
       <div className="stage" ref={canvas}>

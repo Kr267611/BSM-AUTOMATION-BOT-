@@ -1,5 +1,5 @@
-import { Bell, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Sheet, Split, type LucideIcon } from "lucide-react";
-import { outputsOf, type Box, type BoxType, type Flow, type Line } from "../../../shared/flow.ts";
+import { Bell, CornerUpRight, Hand, Hash, HelpCircle, MessageSquareText, Play, Save, Sheet, Split, Wrench, type LucideIcon } from "lucide-react";
+import { COMPLAINT_FIELDS, outputsOf, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
 import { silk } from "../cloth.tsx";
 
 export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
@@ -12,6 +12,7 @@ export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
   counter: { icon: Hash, about: "Give the next number, such as a complaint number" },
   alert: { icon: Bell, about: "Tell someone in the team" },
   handover: { icon: Hand, about: "Give the chat to a person and stop" },
+  complaint: { icon: Wrench, about: "Write a complaint down and give it a number" },
   goto: { icon: CornerUpRight, about: "Jump to a box that is already there" },
 };
 
@@ -61,6 +62,7 @@ export function summaryOf(box: Box, titleOf: (id: string) => string | null, name
     case "goto": return titleOf(box.data.boxId) ?? "No box chosen yet";
     case "alert": return `${box.data.userIds.map((id) => nameOf(id) ?? "someone who left").join(", ") || "Nobody yet"}: ${box.data.text}`;
     case "handover": return box.data.userId ? `To ${nameOf(box.data.userId) ?? "someone who left"}` : "To the team";
+    case "complaint": return (Object.entries(COMPLAINT_FIELDS) as [ComplaintField, string][]).filter(([key]) => box.data[key]).map(([key, name]) => `${name} = ${box.data[key]}`).join("\n") || "Nothing to write down yet";
     default: return "";
   }
 }

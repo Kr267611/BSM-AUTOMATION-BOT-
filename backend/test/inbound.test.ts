@@ -15,7 +15,7 @@ const only = (raw: unknown) => { const r = parseWebhook(raw); assert.equal(r.und
 
 test("text message", () => {
   assert.deepEqual(only(from({ type: "text", text: { body: "Hello" } })), {
-    type: "message", id: "wamid.1", phone: PHONE, waUserId: "IN.abc", name: "Ravi", at: new Date(1766664000_000), said: { kind: "text", text: "Hello" },
+    type: "message", id: "wamid.1", phone: PHONE, waUserId: "IN.abc", name: "Ravi", at: new Date(1766664000_000), said: { kind: "text", text: "Hello" }, replyTo: null, file: null,
   });
 });
 
@@ -26,6 +26,12 @@ test("button taps: template button, reply button, list row", () => {
   assert.deepEqual(said({ type: "interactive", interactive: { type: "list_reply", list_reply: { id: "q:a:c", title: "Office" } } }), { kind: "button", text: "Office", replyId: "q:a:c" });
   assert.deepEqual(said({ type: "image", image: { id: "m1", caption: "broken" } }), { kind: "media", text: "broken" });
   assert.deepEqual(said({ type: "audio", audio: { id: "m1" } }), { kind: "media", text: "" });
+});
+
+test("a photo carries its file, and an answer says which message it is about", () => {
+  const e = only(from({ type: "image", image: { id: "m1", mime_type: "image/jpeg" }, context: { id: "wamid.ours" } }));
+  assert.ok(e.type === "message");
+  assert.deepEqual([e.file, e.replyTo], [{ waId: "m1", mime: "image/jpeg", name: "" }, "wamid.ours"]);
 });
 
 test("reactions and WhatsApp's own notices are not messages to answer", () => {
@@ -45,9 +51,16 @@ test("delivery updates", () => {
     { id: "w2", status: "failed", timestamp: "1", errors: [{ code: 131047, title: "Re-engagement message", error_data: { details: "More than 24 hours have passed" } }] },
     { id: "w3", status: "something_new", timestamp: "1" }] })).events;
   assert.deepEqual(e, [
-    { type: "status", id: "w1", status: "read", error: null },
-    { type: "status", id: "w2", status: "failed", error: "Re-engagement message: More than 24 hours have passed (131047)" },
+    { type: "status", id: "w1", status: "read", error: null, billing: null },
+    { type: "status", id: "w2", status: "failed", error: "Re-engagement message: More than 24 hours have passed (131047)", billing: null },
   ]);
+});
+
+test("what WhatsApp charges for: only the kind of price it calls regular", () => {
+  const billing = (pricing: object) => { const e = only(meta({ statuses: [{ id: "w1", status: "delivered", timestamp: "1", pricing }] })); return e.type === "status" && e.billing; };
+  assert.deepEqual(billing({ billable: true, category: "marketing", type: "regular" }), { kind: "marketing", charged: true });
+  assert.deepEqual(billing({ category: "service", type: "free_customer_service" }), { kind: "service", charged: false });
+  assert.deepEqual(billing({ billable: false, category: "utility" }), { kind: "utility", charged: false });
 });
 
 test("Meta's format inside a wrapper is found; anything else is reported as not understood", () => {

@@ -1,5 +1,6 @@
 import { ENGAGEMENT } from "../../../shared/flow.ts";
-import { Alert, Contact, Message, Session, type ContactDoc } from "../models.ts";
+import { Alert, Complaint, Contact, Message, Receiver, Session, type ContactDoc } from "../models.ts";
+import { contactData, tell } from "./hooks.ts";
 
 export const WINDOW_MS = 24 * 3600_000;
 
@@ -22,7 +23,11 @@ async function findOrCreate({ phone, waUserId, name }: Known): Promise<ContactDo
   const byId = waUserId ? await Contact.findOne({ waUserId }) : null;
   if (byPhone && byId && !byPhone._id.equals(byId._id)) await merge(byId, byPhone);
   const contact = byPhone ?? byId;
-  if (!contact) return Contact.create({ phone, waUserId, name: name ?? "" });
+  if (!contact) {
+    const made = await Contact.create({ phone, waUserId, name: name ?? "" });
+    await tell("contact.added", contactData(made));
+    return made;
+  }
   if (phone) contact.phone = phone;
   if (waUserId) contact.waUserId = waUserId;
   if (name && !contact.name) contact.name = name;
@@ -33,7 +38,9 @@ async function findOrCreate({ phone, waUserId, name }: Known): Promise<ContactDo
 async function merge(from: ContactDoc, into: ContactDoc) {
   await Message.updateMany({ contactId: from._id }, { contactId: into._id });
   await Alert.updateMany({ contactId: from._id }, { contactId: into._id });
+  await Complaint.updateMany({ contactId: from._id }, { contactId: into._id });
   await Session.deleteOne({ contactId: from._id });
+  await Receiver.deleteMany({ contactId: from._id });
   await Contact.deleteOne({ _id: from._id });
   if (from.optedOut) optOut(into, from.optedOutAt ?? new Date());
   if (from.lastInboundAt && (!into.lastInboundAt || from.lastInboundAt > into.lastInboundAt)) into.lastInboundAt = from.lastInboundAt;
@@ -41,6 +48,13 @@ async function merge(from: ContactDoc, into: ContactDoc) {
 
 export function isDuplicate(e: unknown): boolean {
   return (e as { code?: number } | null)?.code === 11000;
+}
+
+/** Remembers the newest message for the chat list. */
+export async function touch(contact: ContactDoc, text: string, at: Date) {
+  contact.lastMessage = text.slice(0, 200);
+  if (!contact.lastMessageAt || at > contact.lastMessageAt) contact.lastMessageAt = at;
+  await contact.save();
 }
 
 /** Marketing messages must never go to a contact with `optedOut`. Only staff can lift it. */
@@ -54,7 +68,7 @@ export function windowOpen(contact: { lastInboundAt?: Date | null }, now: Date):
   return !!contact.lastInboundAt && now.getTime() - contact.lastInboundAt.getTime() < WINDOW_MS;
 }
 
-/** What bots can use as {{words}}. */
+/** What bots and templates can use as {{words}}. */
 export function fieldsOf(contact: ContactDoc): Record<string, string> {
   return {
     ...Object.fromEntries(contact.custom ?? []),

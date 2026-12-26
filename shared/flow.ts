@@ -9,7 +9,7 @@ export interface BoxData {
   message: { text: string };
   question: {
     text: string;
-    answer: "options" | "text";
+    answer: "options" | "text" | "photo";
     options: { id: string; label: string }[];
     /** Name to keep the answer under, for {{name}} later. Empty: not kept. */
     saveAs: string;
@@ -26,7 +26,11 @@ export interface BoxData {
   goto: { boxId: string };
   alert: { userIds: string[]; text: string };
   handover: { userId: string | null };
+  /** Writes a complaint down under the next number. Every text may hold {{words}}. */
+  complaint: Record<ComplaintField, string> & { prefix: string; digits: number; saveAs: string };
 }
+export const COMPLAINT_FIELDS = { area: "Area", machineNo: "Machine number", category: "Kind of problem", issue: "What is wrong", photo: "Photo" } as const;
+export type ComplaintField = keyof typeof COMPLAINT_FIELDS;
 
 export type BoxType = keyof BoxData;
 export type Box = {
@@ -47,6 +51,7 @@ export const BOX_NAMES: Record<BoxType, string> = {
   goto: "Go to",
   alert: "Alert team",
   handover: "Hand over",
+  complaint: "Register complaint",
 };
 
 /** WhatsApp's own limits. */
@@ -64,7 +69,7 @@ export const ENGAGEMENT = ["Hot", "Warm", "Cold", "Stop"] as const;
 /** Words every bot can use as {{word}} without filling them itself. */
 export const BUILT_IN_WORDS = ["name", "phone", "city", "salesAgent", "engagement", "message", "date", "time"] as const;
 
-const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+export const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 export const WORD_IN_TEXT = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
 
 export function newBoxData<T extends BoxType>(type: T): BoxData[T] {
@@ -79,6 +84,7 @@ export function newBoxData<T extends BoxType>(type: T): BoxData[T] {
     goto: { boxId: "" },
     alert: { userIds: [], text: "" },
     handover: { userId: null },
+    complaint: { area: "", machineNo: "", category: "", issue: "", photo: "", prefix: "C-", digits: 4, saveAs: "complaintNo" },
   };
   return all[type];
 }
@@ -93,6 +99,7 @@ export function outputsOf(box: Box): { id: string; label: string }[] {
     case "question": {
       const answers = box.data.answer === "text"
         ? [{ id: "next", label: "Any answer" }]
+        : box.data.answer === "photo" ? [{ id: "next", label: "Photo" }, { id: "noMatch", label: "No photo" }]
         : [...box.data.options.map((o) => ({ id: `opt:${o.id}`, label: o.label })), { id: "noMatch", label: "Wrong answer" }];
       return box.data.waitMinutes ? [...answers, { id: "noInput", label: "No reply" }] : answers;
     }
@@ -183,7 +190,7 @@ function boxErrors(box: Box, flow: Flow): string[] {
       if (d.retryText.trim()) out.push(...textErrors(d.retryText, LIMITS.textWithOptions, ""));
       if (d.saveAs.trim()) out.push(...nameErrors(d.saveAs));
       if (d.waitMinutes !== null && !(d.waitMinutes >= 1 && d.waitMinutes <= 1440)) out.push("The waiting time must be between 1 and 1440 minutes.");
-      if (d.answer === "text") break;
+      if (d.answer !== "options") break;
       if (!d.options.length) out.push("Add at least one option.");
       if (d.options.length > LIMITS.options) out.push(`WhatsApp allows up to ${LIMITS.options} options.`);
       const max = d.options.length > LIMITS.buttons ? LIMITS.listLabel : LIMITS.buttonLabel;
@@ -220,7 +227,7 @@ function boxErrors(box: Box, flow: Flow): string[] {
     case "counter":
       if (!box.data.name.trim()) out.push("Give the counter a name.");
       out.push(...nameErrors(box.data.saveAs));
-      if (!(box.data.digits >= 1 && box.data.digits <= 10)) out.push("The number of digits must be between 1 and 10.");
+      out.push(...digitErrors(box.data.digits));
       break;
     case "sheet":
       if (!sheetIdFrom(box.data.link)) out.push("Paste the Google Sheet link.");
@@ -240,6 +247,13 @@ function boxErrors(box: Box, flow: Flow): string[] {
       break;
     case "handover":
       break;
+    case "complaint": {
+      const texts = (Object.keys(COMPLAINT_FIELDS) as ComplaintField[]).map((f) => box.data[f]);
+      if (!texts.some((t) => t.trim())) out.push("Fill in at least one line about the complaint.");
+      for (const t of texts) out.push(...blankErrors(t));
+      out.push(...nameErrors(box.data.saveAs), ...digitErrors(box.data.digits));
+      break;
+    }
   }
   return out;
 }
@@ -257,6 +271,8 @@ function blankErrors(text: string): string[] {
   return out;
 }
 
+const digitErrors = (digits: number) => (digits >= 1 && digits <= 10 ? [] : ["The number of digits must be between 1 and 10."]);
+
 function nameErrors(name: string): string[] {
   return NAME.test(name.trim()) ? [] : [`"${name}" cannot be used as a name. Use letters, numbers and _, starting with a letter.`];
 }
@@ -268,6 +284,7 @@ function textsOf(box: Box): string[] {
     case "question": return [box.data.text, box.data.retryText];
     case "save": case "check": return [box.data.value];
     case "sheet": return box.data.columns.map((c) => c.value);
+    case "complaint": return (Object.keys(COMPLAINT_FIELDS) as ComplaintField[]).map((f) => box.data[f]);
     default: return [];
   }
 }
@@ -276,7 +293,7 @@ function textsOf(box: Box): string[] {
 export function knownWords(flow: Flow): Set<string> {
   const known = new Set<string>(BUILT_IN_WORDS);
   for (const b of flow.boxes) {
-    if (b.type === "question" || b.type === "counter") known.add(b.data.saveAs.trim());
+    if (b.type === "question" || b.type === "counter" || b.type === "complaint") known.add(b.data.saveAs.trim());
     if (b.type === "save") known.add(b.data.field.trim());
   }
   known.delete("");

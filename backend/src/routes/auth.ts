@@ -2,10 +2,11 @@ import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import type { Person } from "../../../shared/api.ts";
+import type { Me, Person } from "../../../shared/api.ts";
 import type { Env } from "../env.ts";
 import { clearLogin, HttpError, me, read, requireLogin, setLogin } from "../http.ts";
 import { User, type UserDoc } from "../models.ts";
+import { accessOf } from "../services/access.ts";
 
 export const Password = z.string().min(10, "use at least 10 characters").max(72, "use up to 72 characters");
 export const personOf = (u: UserDoc): Person => ({ id: String(u._id), name: u.name, email: u.email, phone: u.phone ?? null, role: u.role, active: u.active });
@@ -24,7 +25,7 @@ export function authRoutes(env: Env) {
     const right = await bcrypt.compare(password, user?.passwordHash ?? NOBODY);
     if (!user || !right) throw new HttpError(401, "The email or password is wrong.");
     setLogin(res, user, env.JWT_SECRET, secure);
-    res.json(personOf(user));
+    res.json({ ...personOf(user), access: await accessOf(user.role) } satisfies Me);
   });
 
   router.post("/logout", (_req, res) => {
@@ -33,7 +34,7 @@ export function authRoutes(env: Env) {
   });
 
   router.use(requireLogin(env.JWT_SECRET));
-  router.get("/me", (_req, res) => { res.json(personOf(me(res))); });
+  router.get("/me", (_req, res) => { res.json({ ...personOf(me(res)), access: res.locals.access } satisfies Me); });
 
   router.put("/me/password", limit, async (req, res) => {
     const { current, next } = read(z.object({ current: z.string(), next: Password }), req.body);

@@ -1,48 +1,15 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import type { AddressInfo } from "node:net";
-import { after, before, beforeEach, test } from "node:test";
-import type { Server } from "node:http";
-import bcrypt from "bcryptjs";
+import { test } from "node:test";
 import { validateFlow, type Flow } from "../../shared/flow.ts";
-import { createApp } from "../src/app.ts";
 import { readEnv } from "../src/env.ts";
-import { Alert, Bot, Contact, Message, Session, User, WebhookLog, type Role } from "../src/models.ts";
+import { Alert, Bot, Contact, Message, Session, User, WebhookLog } from "../src/models.ts";
 import { seed } from "../src/seed.ts";
-import { useDatabase } from "./db.ts";
+import { env, useApp } from "./app.ts";
 import { box, flow, start } from "./helpers.ts";
 
-useDatabase();
-
-const env = readEnv({
-  MONGO_URI: "x", JWT_SECRET: "s".repeat(40), META_APP_SECRET: "app-secret", META_VERIFY_TOKEN: "verify-me", META_PHONE_NUMBER_ID: "111",
-  COMBOT_WEBHOOK_SECRET: "c".repeat(30), ADMIN_EMAIL: "Boss@example.com", ADMIN_PASSWORD: "first-password",
-});
-const sent: string[] = [];
-let server: Server;
-let base = "";
-before(async () => {
-  const deps = { now: () => new Date(), phoneNumberId: "111", sender: { ready: true, send: async (_: unknown, o: { text: string }) => { sent.push(o.text); return { id: `o${Math.random()}` }; } } };
-  const sheets = { email: "robot@example.com", client: { headers: async () => ["Date", "Phone"], append: async () => {} } };
-  server = createApp({ env, deps, sheets }).listen(0);
-  await new Promise((r) => server.once("listening", r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-after(() => { server.closeAllConnections(); server.close(); });
-beforeEach(() => { sent.length = 0; });
-
-async function api(cookie: string, method: string, path: string, body?: unknown) {
-  const res = await fetch(base + path, { method, headers: { cookie, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await res.text();
-  return { status: res.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text, cookie: res.headers.getSetCookie()[0]?.split(";")[0] ?? "" };
-}
-const hash = bcrypt.hashSync("password-123", 4);
-async function login(role: Role, email = `${role.toLowerCase()}@example.com`) {
-  const user = await User.create({ name: role, email, role, passwordHash: hash });
-  const res = await api("", "POST", "/api/login", { email, password: "password-123" });
-  assert.equal(res.status, 200);
-  return { cookie: res.cookie, id: String(user._id) };
-}
+const app = useApp();
+const { api, login, world } = app;
 const good = (word = "hi"): Flow => flow([start(word), box("m", "message", { text: "Hello" })], "start/row:r1>m");
 const bad = () => flow([start("hi"), box("m", "message", { text: "" })], "start/row:r1>m");
 
@@ -142,7 +109,7 @@ test("the test phone works on an unsaved drawing", async () => {
   const { cookie } = await login("MIS");
   const res = await api(cookie, "POST", "/api/bots/test", { flow: good(), state: null, contact: { name: "T" }, input: { kind: "text", text: "Hi" }, firstOfDay: true });
   assert.deepEqual(res.body.events[0], { kind: "bot", text: "Hello" });
-  assert.equal(sent.length, 0);
+  assert.equal(world.sent.length, 0);
 });
 
 test("Sales and CRM: no bots, no team, no settings, and only the chats given to them", async () => {
@@ -170,8 +137,8 @@ test("Sales and CRM: no bots, no team, no settings, and only the chats given to 
 test("only Admin and MIS can lift an opt-out", async () => {
   const [sales, mis] = [await login("Sales"), await login("MIS")];
   const c = await Contact.create({ phone: "919800000001", optedOut: true, engagement: "Stop", assignedTo: sales.id });
-  assert.equal((await api(sales.cookie, "PATCH", `/api/contacts/${c._id}`, { optedOut: false })).status, 403);
-  assert.equal((await api(mis.cookie, "PATCH", `/api/contacts/${c._id}`, { optedOut: false })).status, 200);
+  assert.equal((await api(sales.cookie, "PATCH", `/api/contacts/${c._id}`, { allowOffers: true })).status, 403);
+  assert.equal((await api(mis.cookie, "PATCH", `/api/contacts/${c._id}`, { allowOffers: true })).status, 200);
   const after = (await Contact.findById(c._id))!;
   assert.deepEqual([after.optedOut, after.engagement], [false, null]);
 });
@@ -226,12 +193,12 @@ test("Meta's webhook: challenge, signature, and a tap that gets its reply", asyn
   assert.equal((await api("", "GET", "/webhooks/meta?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=12345")).status, 403);
   await Bot.create({ name: "Hi", active: true, flow: good() });
   const body = JSON.stringify(tapCall());
-  const post = (signature: string) => fetch(`${base}/webhooks/meta`, { method: "POST", body, headers: { "content-type": "application/json", "x-hub-signature-256": signature } });
+  const post = (signature: string) => fetch(`${app.base}/webhooks/meta`, { method: "POST", body, headers: { "content-type": "application/json", "x-hub-signature-256": signature } });
   assert.equal((await post("sha256=bad")).status, 401);
   assert.equal(await WebhookLog.countDocuments(), 0);
   assert.equal((await post("sha256=" + createHmac("sha256", "app-secret").update(body).digest("hex"))).status, 200);
-  await until(() => sent.length > 0);
-  assert.deepEqual(sent, ["Hello"]);
+  await until(() => world.sent.length > 0);
+  assert.deepEqual(world.texts(), ["Hello"]);
   await until(async () => !!(await WebhookLog.findOne({ status: "done" })));
 });
 
@@ -240,7 +207,7 @@ test("com.bot's webhook: only with the secret, any format is kept", async () => 
   assert.equal((await api("", "POST", "/webhooks/combot/wrong", {})).status, 404);
   assert.equal((await api("", "GET", url)).status, 200);
   assert.equal((await api("", "POST", url, { event: "incoming", mobile: "x" })).status, 200);
-  await fetch(base + url, { method: "POST", body: new URLSearchParams({ mobile: "x", text: "hi" }) });
+  await fetch(app.base + url, { method: "POST", body: new URLSearchParams({ mobile: "x", text: "hi" }) });
   await until(async () => (await WebhookLog.countDocuments({ status: "notUnderstood" })) === 2);
   assert.deepEqual((await WebhookLog.find().sort({ at: 1 })).map((l) => l.raw), [{ event: "incoming", mobile: "x" }, { mobile: "x", text: "hi" }]);
 });

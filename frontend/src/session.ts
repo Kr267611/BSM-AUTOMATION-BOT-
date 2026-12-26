@@ -1,14 +1,18 @@
-import { createContext, use } from "react";
-import type { Person } from "../../shared/api.ts";
+import { createContext, use, useCallback } from "react";
+import { may, type Area } from "../../shared/access.ts";
+import type { Me } from "../../shared/api.ts";
 
-export const Session = createContext<{ me: Person; logOut: () => void } | null>(null);
+export const Session = createContext<{ me: Me; logOut: () => void } | null>(null);
 
 export function useSession() {
   const session = use(Session);
   if (!session) throw new Error("Used outside the login");
   return session;
 }
-export const useMe = (): Person => useSession().me;
+export const useMe = (): Me => useSession().me;
 
-/** Admin and MIS build bots and see every chat. */
-export const canBuild = (me: Person) => me.role === "Admin" || me.role === "MIS";
+/** `may("campaigns", "change")`: what this person's role allows. The server checks it again. */
+export function useMay() {
+  const { access } = useMe();
+  return useCallback((area: Area, level: "see" | "change" = "see") => may(access, area, level), [access]);
+}

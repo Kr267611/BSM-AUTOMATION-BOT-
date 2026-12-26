@@ -1,4 +1,4 @@
-import type { ApiError } from "../../shared/api.ts";
+import type { ApiError, File } from "../../shared/api.ts";
 import type { Problem } from "../../shared/flow.ts";
 
 export class ApiFailure extends Error {
@@ -15,14 +15,20 @@ export class ApiFailure extends Error {
 let onLoggedOut = () => {};
 export const whenLoggedOut = (f: () => void) => { onLoggedOut = f; };
 
-export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export const api = <T,>(method: Method, path: string, body?: unknown) =>
+  call<T>(method, path, body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** Keeps a picture or file on the server, to be sent later. */
+export const uploadFile = (file: globalThis.File) =>
+  call<File>("POST", `/uploads?${new URLSearchParams({ name: file.name })}`, { headers: { "content-type": file.type || "application/octet-stream" }, body: file });
+export const uploadUrl = (id: string) => `/api/uploads/${id}`;
+
+async function call<T>(method: Method, path: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
-      method,
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await fetch(`/api${path}`, { method, ...init });
   } catch {
     throw new ApiFailure(0, {});
   }

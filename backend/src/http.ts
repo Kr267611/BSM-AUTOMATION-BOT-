@@ -2,8 +2,10 @@ import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { z } from "zod";
+import { may, type Access, type Area } from "../../shared/access.ts";
 import type { ApiError } from "../../shared/api.ts";
-import { User, type Role, type UserDoc } from "./models.ts";
+import { User, type UserDoc } from "./models.ts";
+import { accessOf } from "./services/access.ts";
 
 /** An error whose text is written for the person using the app. */
 export class HttpError extends Error {
@@ -37,20 +39,31 @@ export function requireLogin(secret: string) {
     const user = claims?.sub ? await User.findById(claims.sub) : null;
     if (!user || !user.active || user.loginVersion !== claims!.v) throw new HttpError(401, "Please log in.");
     res.locals.user = user;
+    res.locals.access = await accessOf(user.role);
     next();
   };
 }
 
 export const me = (res: Response) => res.locals.user as UserDoc;
 
-/** Admin and MIS build bots and see every chat. */
-export const seesAll = (user: UserDoc) => user.role === "Admin" || user.role === "MIS";
+export const mayHere = (res: Response, area: Area, level: "see" | "change" = "see") => may(res.locals.access as Access, area, level);
+export const seesAll = (res: Response) => mayHere(res, "everyone");
 
-export function requireRole(...roles: Role[]) {
-  return (_req: Request, res: Response, next: NextFunction) => {
-    if (!roles.includes(me(res).role)) throw new HttpError(403, "Your role does not allow this.");
+function refuseUnless(allowed: boolean) {
+  if (!allowed) throw new HttpError(403, "Your role does not allow this.");
+}
+
+/** Looking needs "see", and everything else needs "change". Give `level` to ask for the same each time. */
+export function requireAccess(area: Area, level?: "see" | "change") {
+  return (req: Request, res: Response, next: NextFunction) => {
+    refuseUnless(mayHere(res, area, level ?? (req.method === "GET" ? "see" : "change")));
     next();
   };
+}
+
+export function requireAdmin(_req: Request, res: Response, next: NextFunction) {
+  refuseUnless(me(res).role === "Admin");
+  next();
 }
 
 export function read<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {

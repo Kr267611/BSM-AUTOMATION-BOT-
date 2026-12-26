@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Out } from "../src/engine/run.ts";
 import { Bot, Message, WebhookLog } from "../src/models.ts";
 import type { Deps } from "../src/services/conversation.ts";
 import { processCall, retryCalls } from "../src/services/webhooks.ts";
@@ -10,7 +11,7 @@ useDatabase();
 
 const call = (text: string, id = "w1") => ({ entry: [{ changes: [{ value: { contacts: [], messages: [{ from: "919800000001", id, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: text } }] } }] }] });
 const sent: string[] = [];
-const deps: Deps = { now: () => new Date(), sender: { ready: true, send: async (_to, out) => { sent.push(out.text); return { id: `o${sent.length}` }; } } };
+const deps: Deps = { now: () => new Date(), sender: { ready: true, send: async (_to, out) => { sent.push((out as Out).text); return { id: `o${sent.length}` }; } } };
 const bot = () => Bot.create({ name: "Hi", active: true, flow: flow([start("hi"), box("m", "message", { text: "Hello" })], "start/row:r1>m") });
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 

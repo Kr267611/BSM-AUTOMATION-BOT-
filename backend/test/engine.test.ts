@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Flow } from "../../shared/flow.ts";
+import { newBoxData, type Flow } from "../../shared/flow.ts";
 import { normalise } from "../../shared/words.ts";
 import { matchStart } from "../src/engine/match.ts";
 import { pickNext } from "../src/engine/pick.ts";
@@ -8,7 +8,7 @@ import { isAnswer, resumeFlow, startFlow, type Out, type Ports, type Said, type 
 import { box, flow, start } from "./helpers.ts";
 
 function fakePorts(fields: Record<string, string> = {}) {
-  const log = { sent: [] as Out[], rows: [] as unknown[], alerts: [] as unknown[], handover: [] as unknown[], fields };
+  const log = { sent: [] as Out[], rows: [] as unknown[], alerts: [] as unknown[], handover: [] as unknown[], complaints: [] as unknown[], fields };
   const counters: Record<string, number> = {};
   const ports: Ports = {
     fields: () => log.fields,
@@ -19,6 +19,7 @@ function fakePorts(fields: Record<string, string> = {}) {
     addSheetRow: async (r) => { log.rows.push(r); },
     alert: async (a) => { log.alerts.push(a); },
     handover: async (u) => { log.handover.push(u); },
+    addComplaint: async (c) => { log.complaints.push(c); return `C-${log.complaints.length}`; },
   };
   return { ports, log, texts: () => log.sent.map((s) => s.text) };
 }
@@ -195,4 +196,24 @@ test("which bot answers", async () => {
   assert.deepEqual(pickNext(all, current, tap("Call owner"), ctx), { kind: "start", botId: "exact", output: "row:r1" });
   // The bot was switched off meanwhile.
   assert.deepEqual(pickNext(bots, current, text("Plant"), { ...ctx, firstOfDay: false }), { kind: "none" });
+});
+
+test("only a photo answers a photo question, and the complaint box writes it all down", async () => {
+  const f = flow([start("complaint"),
+    box("p", "question", { text: "Send a photo", answer: "photo", saveAs: "photo", maxRetries: 1 }),
+    box("c", "complaint", { ...newBoxData("complaint"), issue: "From {{name}}", photo: "{{photo}}", saveAs: "no" }), box("m", "message", { text: "Number {{no}}" }), box("n", "message", { text: "Fine without" })],
+    "start/row:r1>p", "p/next>c", "p/noMatch>n", "c>m");
+  const { ports, log, texts } = fakePorts({ name: "Asha" });
+  const asked = await startFlow(f, words(f, "complaint")!.output, "complaint", ports);
+  const again = await resumeFlow(f, asked!, text("here it is"), ports);
+  assert.deepEqual(texts(), ["Send a photo", "Please send a photo."]);
+  assert.equal(await resumeFlow(f, again!, { kind: "media", text: "", link: "https://app/files/1" }, ports), null);
+  assert.deepEqual(log.complaints, [{ area: "", machineNo: "", category: "", issue: "From Asha", photo: "https://app/files/1", prefix: "C-", digits: 4 }]);
+  assert.equal(texts().at(-1), "Number C-1");
+
+  const other = fakePorts();
+  const second = await startFlow(f, words(f, "complaint")!.output, "complaint", other.ports);
+  const third = await resumeFlow(f, second!, text("no"), other.ports);
+  await resumeFlow(f, third!, text("no"), other.ports);
+  assert.equal(other.texts().at(-1), "Fine without");
 });

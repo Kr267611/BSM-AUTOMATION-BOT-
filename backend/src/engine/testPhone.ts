@@ -1,6 +1,6 @@
-import { ENGAGEMENT, type Flow } from "../../../shared/flow.ts";
+import { COMPLAINT_FIELDS, ENGAGEMENT, type ComplaintField, type Flow } from "../../../shared/flow.ts";
 import { pickNext } from "./pick.ts";
-import { resumeFlow, startFlow, type Input, type Out, type Ports, type State } from "./run.ts";
+import { numbered, resumeFlow, startFlow, type Input, type Out, type Ports, type State } from "./run.ts";
 
 export type TestEvent = { kind: "bot"; text: string; options?: Out["options"] } | { kind: "note"; text: string };
 
@@ -26,6 +26,12 @@ export async function testStep(body: {
     addSheetRow: async (row) => note(`Would add a row to "${row.tab}": ${row.cells.map((c) => `${c.header} = ${c.value || "(empty)"}`).join(", ")}`),
     alert: async (a) => note(`Would alert ${a.userIds.length} ${a.userIds.length === 1 ? "person" : "people"}: ${a.text}`),
     handover: async () => note("Would hand the chat over to the team. The bot stops here."),
+    addComplaint: async ({ prefix, digits, ...c }) => {
+      const no = numbered(prefix, digits, 1);
+      const filled = Object.entries(c).filter(([, v]) => v).map(([f, v]) => `${COMPLAINT_FIELDS[f as ComplaintField]} = ${v}`);
+      note(`Would register complaint ${no}: ${filled.join(", ") || "(empty)"}`);
+      return no;
+    },
   };
 
   let state: State | null = null;

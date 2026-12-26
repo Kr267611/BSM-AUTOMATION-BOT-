@@ -23,7 +23,7 @@ function fakes(slow = 0) {
   const sent: { to: Recipient; out: Out }[] = [];
   const deps: Deps = {
     now: () => new Date(),
-    sender: { ready: true, send: async (to, out) => { if (slow) await new Promise((r) => setTimeout(r, slow)); sent.push({ to, out }); return { id: `out-${++count}` }; } },
+    sender: { ready: true, send: async (to, out) => { if (slow) await new Promise((r) => setTimeout(r, slow)); sent.push({ to, out: out as Out }); return { id: `out-${++count}` }; } },
   };
   return { deps, sent, texts: () => sent.map((s) => s.out.text) };
 }

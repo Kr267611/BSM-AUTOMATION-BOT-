@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { NavLink } from "react-router-dom";
 import { Check, Copy, User, X } from "lucide-react";
+import type { PersonName } from "../../shared/api.ts";
+import { api } from "./api.ts";
 import { silk } from "./cloth.tsx";
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -21,6 +24,29 @@ export function useLoad<T>(load: () => Promise<T>) {
   useEffect(() => { void reload(); return () => { latest.current++; }; }, [reload]);
   return { data, error, reload, setData };
 }
+
+/** Runs `reload` again and again while the page is in view. */
+export function useRepeat(reload: () => unknown, seconds: number, on = true) {
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => { if (!document.hidden) void reload(); }, seconds * 1000);
+    return () => clearInterval(t);
+  }, [reload, seconds, on]);
+}
+
+/** Runs an action and keeps its error for the page to show. */
+export function useAction() {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (action: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    try { await action(); setError(null); return true; } catch (e) { setError(messageOf(e)); return false; } finally { setBusy(false); }
+  }, []);
+  return { error, busy, run, setError };
+}
+
+const loadTeam = () => api<PersonName[]>("GET", "/team/names");
+export const useTeam = (): PersonName[] => useLoad(loadTeam).data ?? [];
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: "main" | "plain" | "quiet" | "danger"; busy?: boolean };
 
@@ -72,15 +98,58 @@ export function Loading() {
   return <p className="loading" role="status">Loading…</p>;
 }
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    // Left alone, the browser goes to the Close button.
+    (dialog.querySelector<HTMLElement>("[data-focus]") ?? dialog).focus();
+  }, []);
   return (
-    <dialog ref={ref} aria-labelledby={id} onClose={onClose}>
+    <dialog ref={ref} tabIndex={-1} className={wide ? "wide" : ""} aria-labelledby={id} onClose={onClose}>
       <header><h2 id={id}>{title}</h2><IconButton label="Close" onClick={() => ref.current?.close()}><X size={18} /></IconButton></header>
       {children}
     </dialog>
+  );
+}
+
+/** Asks before something that cannot be taken back. */
+export function Confirm({ title, action, keep = "Cancel", danger, onYes, onClose, children }: { title: string; action: string; keep?: string; danger?: boolean; onYes: () => void; onClose: () => void; children: ReactNode }) {
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <p>{children}</p>
+      <div className="row"><Button look={danger ? "danger" : "main"} onClick={() => { onClose(); onYes(); }}>{action}</Button><Button onClick={onClose}>{keep}</Button></div>
+    </Dialog>
+  );
+}
+
+export function Tabs({ items }: { items: [path: string, name: string][] }) {
+  return <nav className="tabs" aria-label="Parts of this page">{items.map(([path, name]) => <NavLink key={path} to={path} end>{name}</NavLink>)}</nav>;
+}
+
+/** One of a few, side by side. */
+export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, ReactNode][]; onChange: (value: T) => void }) {
+  return (
+    <div className="choice" role="group" aria-label={label}>
+      {options.map(([v, name]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{name}</button>)}
+    </div>
+  );
+}
+
+export function Pager({ page, more, onPage, back = "Back", next = "Next" }: { page: number; more: boolean; onPage: (page: number) => void; back?: string; next?: string }) {
+  if (page === 0 && !more) return null;
+  return <div className="row pad"><Button disabled={page === 0} onClick={() => onPage(page - 1)}>{back}</Button><Button disabled={!more} onClick={() => onPage(page + 1)}>{next}</Button></div>;
+}
+
+export function PersonSelect({ id, label, value, team, none, onChange }: { id?: string; label?: string; value: string | null; team: PersonName[]; none: string; onChange: (id: string | null) => void }) {
+  return (
+    <select id={id} aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{none}</option>
+      {value && !team.some((p) => p.id === value) && <option value={value}>Someone who left</option>}
+      {team.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
+    </select>
   );
 }
 
@@ -118,6 +187,8 @@ export function when(iso: string): string {
   const today = new Date().toDateString() === at.toDateString();
   return at.toLocaleString("en-IN", today ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
+
+export const rupees = (amount: number) => `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 

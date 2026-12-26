@@ -5,9 +5,12 @@ import type { Said } from "../engine/run.ts";
 
 export type IncomingMessage = {
   type: "message"; id: string; phone: string | null; waUserId: string | null; name: string | null; at: Date; said: Said;
+  /** The message of ours that this one answers. */
+  replyTo?: string | null;
+  file?: { waId: string; mime: string; name: string } | null;
 };
 export type DeliveryStatus = "sent" | "delivered" | "read" | "failed";
-export type StatusUpdate = { type: "status"; id: string; status: DeliveryStatus; error: string | null };
+export type StatusUpdate = { type: "status"; id: string; status: DeliveryStatus; error: string | null; billing?: { kind: string; charged: boolean } | null };
 export type Incoming = IncomingMessage | StatusUpdate;
 
 const Envelope = z.object({ entry: z.array(z.object({ changes: z.array(z.object({ value: z.looseObject({}) })) })).min(1) });
@@ -26,13 +29,16 @@ const Message = z.object({
   text: z.object({ body: z.string() }).optional(),
   button: z.object({ text: z.string(), payload: z.string().optional() }).optional(),
   interactive: z.object({ button_reply: Reply.optional(), list_reply: Reply.optional() }).optional(),
+  context: z.object({ id: z.string().optional() }).optional(),
 }).loose();
+const File = z.object({ id: z.string(), mime_type: z.string().default(""), filename: z.string().default(""), caption: z.string().default("") });
 const Status = z.object({
   id: z.string(), status: z.enum(["sent", "delivered", "read", "failed"]),
   errors: z.array(z.object({
     code: z.number().optional(), title: z.string().optional(), message: z.string().optional(),
     error_data: z.object({ details: z.string().optional() }).optional(),
   })).optional(),
+  pricing: z.object({ billable: z.boolean().optional(), type: z.string().optional(), category: z.string() }).optional(),
 });
 
 const MEDIA = ["image", "video", "audio", "document", "sticker", "location", "contacts"];
@@ -54,7 +60,7 @@ export function parseWebhook(raw: unknown, phoneNumberId?: string): { understood
     }
     for (const s of value.statuses) {
       const status = Status.safeParse(s).data;
-      if (status) events.push({ type: "status", id: status.id, status: status.status, error: status.status === "failed" ? readError(status) : null });
+      if (status) events.push({ type: "status", id: status.id, status: status.status, error: status.status === "failed" ? readError(status) : null, billing: readBilling(status) });
     }
   }
   return { understood: true, events };
@@ -82,7 +88,12 @@ function readMessage(raw: unknown, contacts: z.infer<typeof Contact>[]): Incomin
   const phone = m.from || contact?.wa_id || null;
   const waUserId = m.from_user_id || contact?.user_id || null;
   if (!said || (!phone && !waUserId)) return null;
-  return { type: "message", id: m.id, phone, waUserId, name: contact?.profile?.name || null, at: new Date(Number(m.timestamp) * 1000), said };
+  return { type: "message", id: m.id, phone, waUserId, name: contact?.profile?.name || null, at: new Date(Number(m.timestamp) * 1000), said, replyTo: m.context?.id ?? null, file: readFile(m) };
+}
+
+function readFile(m: z.infer<typeof Message>): IncomingMessage["file"] {
+  const file = File.safeParse(m[m.type]).data;
+  return MEDIA.includes(m.type) && file ? { waId: file.id, mime: file.mime_type, name: file.filename } : null;
 }
 
 function readSaid(m: z.infer<typeof Message>): Said | null {
@@ -91,10 +102,14 @@ function readSaid(m: z.infer<typeof Message>): Said | null {
   const reply = m.interactive?.button_reply ?? m.interactive?.list_reply;
   if (reply) return { kind: "button", text: reply.title, replyId: reply.id };
   if (MEDIA.includes(m.type)) {
-    const caption = (m[m.type] as { caption?: unknown } | undefined)?.caption;
-    return { kind: "media", text: typeof caption === "string" ? caption : "" };
+    return { kind: "media", text: File.safeParse(m[m.type]).data?.caption ?? "" };
   }
   return null;
+}
+
+/** Meta is retiring "billable" in favour of "type", where only "regular" costs money. */
+function readBilling({ pricing }: z.infer<typeof Status>): StatusUpdate["billing"] {
+  return pricing ? { kind: pricing.category, charged: pricing.type ? pricing.type === "regular" : pricing.billable ?? true } : null;
 }
 
 function readError(status: z.infer<typeof Status>): string {

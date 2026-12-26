@@ -2,12 +2,12 @@
  * Runs a bot's drawing. It reaches the outside only through `Ports`, so that a live chat and the test phone can run the
  * same code with different effects.
  */
-import { sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type Flow } from "../../../shared/flow.ts";
+import { sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
 import { normalise } from "../../../shared/words.ts";
 import { hasWords } from "./match.ts";
 
-/** Something a party sent. `replyId` is the ID behind a tapped button; `text` is empty for a photo or voice note. */
-export type Said = { kind: "text" | "button" | "media"; text: string; replyId?: string };
+/** Something a party sent. `replyId` is the ID behind a tapped button. A photo or file has a `link`, and its text is what is written under it. */
+export type Said = { kind: "text" | "button" | "media"; text: string; replyId?: string; link?: string };
 export type Input = Said | { kind: "noInput" };
 
 /** Where a party is waiting: always at a question box. */
@@ -24,11 +24,13 @@ export interface Ports {
   addSheetRow(row: { spreadsheetId: string; tab: string; cells: { header: string; value: string }[] }): Promise<void>;
   alert(alert: { userIds: string[]; text: string }): Promise<void>;
   handover(userId: string | null): Promise<void>;
+  /** Returns the complaint's number. */
+  addComplaint(complaint: Record<ComplaintField, string> & { prefix: string; digits: number }): Promise<string>;
 }
 
 /** Live bots cannot loop without a question (validateFlow), so this only stops drawings on the test phone. */
 const MAX_BOXES = 50;
-const RETRY_TEXT = "Please choose one of these options.";
+const RETRY_TEXT = { options: "Please choose one of these options.", photo: "Please send a photo." };
 
 export function startFlow(flow: Flow, output: string, text: string, ports: Ports): Promise<State | null> {
   const start = flow.boxes.find((b) => b.type === "start");
@@ -51,7 +53,7 @@ export async function resumeFlow(flow: Flow, state: State, input: Input, ports: 
 
   const tries = state.tries + 1;
   if (tries > box.data.maxRetries) return run(flow, target(flow, box.id, "noMatch"), vars, ports);
-  await ports.send({ ...ask(box, vars, ports), text: fill(box.data.retryText.trim() || (box.data.answer === "options" ? RETRY_TEXT : box.data.text), vars, ports) });
+  await ports.send({ ...ask(box, vars, ports), text: fill(box.data.retryText.trim() || (box.data.answer === "text" ? box.data.text : RETRY_TEXT[box.data.answer]), vars, ports) });
   return { ...state, tries };
 }
 
@@ -68,11 +70,16 @@ function question(flow: Flow, state: State): QuestionBox | null {
   return box?.type === "question" ? box : null;
 }
 
+/** "C-0042" */
+export const numbered = (prefix: string, digits: number, n: number) => prefix + String(n).padStart(digits, "0");
+
 const optionId = (box: Box, id: string) => `q:${box.id}:${id}`;
 
 function answerTo(box: QuestionBox, input: Said): { output: string; value: string } | null {
   const text = input.text.trim();
   if (box.data.answer === "text") return input.kind === "text" && text ? { output: "next", value: text } : null;
+
+  if (box.data.answer === "photo") return input.link ? { output: "next", value: input.link } : null;
 
   const { options } = box.data;
   // A button that one of our questions sent counts only for that question.
@@ -84,7 +91,7 @@ function answerTo(box: QuestionBox, input: Said): { output: string; value: strin
 
 function ask(box: QuestionBox, vars: Record<string, string>, ports: Ports): Out {
   const text = fill(box.data.text, vars, ports);
-  return box.data.answer === "text" ? { text } : { text, options: box.data.options.map((o) => ({ id: optionId(box, o.id), label: o.label.trim() })) };
+  return box.data.answer !== "options" ? { text } : { text, options: box.data.options.map((o) => ({ id: optionId(box, o.id), label: o.label.trim() })) };
 }
 
 /** Where a line leads: a box ID, or null when nothing is connected. */
@@ -117,7 +124,7 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
         output = ruleFor(box.data, fill(box.data.value, vars, ports));
         break;
       case "counter":
-        vars[box.data.saveAs.trim()] = box.data.prefix + String(await ports.nextNumber(box.data.name.trim())).padStart(box.data.digits, "0");
+        vars[box.data.saveAs.trim()] = numbered(box.data.prefix, box.data.digits, await ports.nextNumber(box.data.name.trim()));
         break;
       case "sheet": {
         const spreadsheetId = sheetIdFrom(box.data.link);
@@ -136,6 +143,12 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
       case "handover":
         await ports.handover(box.data.userId);
         return null;
+      case "complaint": {
+        const { prefix, digits, saveAs, ...texts } = box.data;
+        const filled = Object.fromEntries(Object.entries(texts).map(([field, value]) => [field, fill(value, vars, ports).trim()])) as Record<ComplaintField, string>;
+        vars[saveAs.trim()] = await ports.addComplaint({ ...filled, prefix, digits });
+        break;
+      }
     }
     next = target(flow, box.id, output);
   }

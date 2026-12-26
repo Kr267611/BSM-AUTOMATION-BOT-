@@ -1,9 +1,13 @@
 import mongoose, { Schema, type HydratedDocument, type InferSchemaType, type Types } from "mongoose";
+import type { Access } from "../../shared/access.ts";
+import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent, type Rates, type ReceiverStatus, type Role } from "../../shared/api.ts";
+import type { FieldKind, Filter } from "../../shared/contacts.ts";
 import { ENGAGEMENT, type Flow } from "../../shared/flow.ts";
+import type { Category, SlotValue, TemplateContent, TemplateStatus } from "../../shared/template.ts";
 import type { State } from "./engine/run.ts";
 
-export const ROLES = ["Admin", "MIS", "Sales", "CRM"] as const;
-export type Role = (typeof ROLES)[number];
+export const ROLES = ["Admin", "MIS", "Sales", "CRM"] as const satisfies Role[];
+export type { Role };
 
 const id = Schema.Types.ObjectId;
 /** Unique among the documents that have the field as text; several may lack it. */
@@ -34,9 +38,12 @@ const contactSchema = new Schema({
   optedOut: { type: Boolean, default: false },
   optedOutAt: { type: Date, default: null },
   custom: { type: Map, of: String, default: {} },
+  tags: { type: [String], default: [] },
   assignedTo: { type: id, ref: "User", default: null },
   /** Until then a person has the chat, and only exact words get a bot reply. */
   handoverUntil: { type: Date, default: null },
+  /** Messages that nobody in the team has opened yet. */
+  unread: { type: Number, default: 0 },
   lastInboundAt: { type: Date, default: null },
   lastMessageAt: { type: Date, default: null },
   lastMessage: { type: String, default: "" },
@@ -44,17 +51,28 @@ const contactSchema = new Schema({
 contactSchema.index({ phone: 1 }, uniqueIfSet("phone"));
 contactSchema.index({ waUserId: 1 }, uniqueIfSet("waUserId"));
 contactSchema.index({ lastMessageAt: -1 });
-export type ContactDoc = HydratedDocument<InferSchemaType<typeof contactSchema>>;
+contactSchema.index({ createdAt: -1, _id: -1 });
+contactSchema.index({ tags: 1 });
+export type ContactFields = InferSchemaType<typeof contactSchema>;
+export type ContactDoc = HydratedDocument<ContactFields>;
 export const Contact = mongoose.model("Contact", contactSchema);
 
+const attachedFile = new Schema({ waId: { type: String, default: null }, fileId: { type: id, ref: "File", default: null }, mime: { type: String, default: "" }, name: { type: String, default: "" } }, { _id: false });
 const messageSchema = new Schema({
   contactId: { type: id, ref: "Contact", required: true },
   direction: { type: String, enum: ["in", "out"], required: true },
-  kind: { type: String, enum: ["text", "button", "media"], required: true },
+  kind: { type: String, enum: ["text", "button", "media", "template"], required: true },
   text: { type: String, default: "" },
   options: { type: [String], default: undefined },
+  /** `waId`: the file at WhatsApp, which keeps it for a few days. `fileId`: our own copy. */
+  file: { type: attachedFile, default: null },
   waMessageId: { type: String, default: null },
   botId: { type: id, ref: "Bot", default: null },
+  userId: { type: id, ref: "User", default: null },
+  campaignId: { type: id, ref: "Campaign", default: null },
+  /** What WhatsApp billed it as, and the price in rupees. Empty until WhatsApp says so. */
+  billedAs: { type: String, default: null },
+  cost: { type: Number, default: null },
   status: { type: String, enum: ["received", "sending", "sent", "delivered", "read", "failed"], required: true },
   error: { type: String, default: null },
   /** Incoming only: false until the bots have dealt with it. */
@@ -64,6 +82,7 @@ const messageSchema = new Schema({
 messageSchema.index({ waMessageId: 1 }, uniqueIfSet("waMessageId"));
 messageSchema.index({ contactId: 1, at: -1 });
 messageSchema.index({ at: -1 });
+messageSchema.index({ campaignId: 1, contactId: 1 }, { partialFilterExpression: { campaignId: { $type: "objectId" } } });
 export type MessageDoc = HydratedDocument<InferSchemaType<typeof messageSchema>>;
 export const Message = mongoose.model("Message", messageSchema);
 
@@ -132,3 +151,121 @@ const alertSchema = new Schema({
 });
 alertSchema.index({ userId: 1, seenAt: 1, at: -1 });
 export const Alert = mongoose.model("Alert", alertSchema);
+
+const fieldSchema = new Schema({
+  key: { type: String, required: true, unique: true },
+  label: { type: String, required: true, trim: true },
+  kind: { type: String, enum: ["text", "number", "date", "choice"] satisfies FieldKind[], required: true },
+  choices: { type: [String], default: [] },
+}, { timestamps: true });
+export const Field = mongoose.model("Field", fieldSchema);
+
+export interface SegmentFields { name: string; filter: Filter }
+const segmentSchema = new Schema<SegmentFields>({ name: { type: String, required: true, trim: true }, filter: { type: Schema.Types.Mixed, required: true } }, { timestamps: true, minimize: false });
+export const Segment = mongoose.model<SegmentFields>("Segment", segmentSchema);
+
+/** Files that the team uploaded, and photos that must outlive WhatsApp's own copy. */
+const fileSchema = new Schema({
+  name: { type: String, default: "" }, mime: { type: String, required: true }, data: { type: Buffer, required: true, select: false },
+  /** Uploaded by the team, so anyone in the team may see it. */
+  shared: { type: Boolean, default: false },
+}, { timestamps: true });
+export type FileDoc = HydratedDocument<InferSchemaType<typeof fileSchema>>;
+export const File = mongoose.model("File", fileSchema);
+
+export interface TemplateFields {
+  name: string; language: string; category: Category; status: TemplateStatus; content: TemplateContent;
+  /** Blanks have names instead of numbers. Only for templates made at Meta. */
+  named: boolean; metaId: string | null; fileId: Types.ObjectId | null; reason: string | null; unsupported: string | null; createdAt: Date; updatedAt: Date;
+}
+const templateSchema = new Schema<TemplateFields>({
+  name: { type: String, required: true }, language: { type: String, required: true }, category: { type: String, required: true },
+  status: { type: String, enum: ["Draft", "Pending", "Approved", "Rejected", "Paused", "Disabled"], default: "Draft" },
+  content: { type: Schema.Types.Mixed, required: true }, named: { type: Boolean, default: false }, metaId: { type: String, default: null },
+  fileId: { type: id, ref: "File", default: null }, reason: { type: String, default: null }, unsupported: { type: String, default: null },
+}, { timestamps: true, minimize: false });
+templateSchema.index({ name: 1, language: 1 }, { unique: true });
+export type TemplateDoc = HydratedDocument<TemplateFields>;
+export const Template = mongoose.model<TemplateFields>("Template", templateSchema);
+
+export interface CampaignFields {
+  name: string; status: CampaignStatus; templateId: Types.ObjectId; templateName: string; audience: Audience; audienceName: string; values: Record<string, SlotValue>;
+  fileId: Types.ObjectId | null; waFileId: string | null; scheduledAt: Date | null; startedAt: Date | null; finishedAt: Date | null;
+  /** When the list of receivers was complete. */
+  listedAt: Date | null; problem: string | null; createdBy: Types.ObjectId; createdAt: Date; updatedAt: Date;
+}
+const campaignSchema = new Schema<CampaignFields>({
+  name: { type: String, required: true, trim: true }, status: { type: String, enum: ["Draft", "Scheduled", "Running", "Paused", "Done", "Stopped"], default: "Draft", index: true },
+  templateId: { type: id, ref: "Template", required: true }, templateName: { type: String, required: true },
+  audience: { type: Schema.Types.Mixed, required: true }, audienceName: { type: String, default: "" }, values: { type: Schema.Types.Mixed, default: {} },
+  fileId: { type: id, ref: "File", default: null }, waFileId: { type: String, default: null },
+  scheduledAt: { type: Date, default: null }, startedAt: { type: Date, default: null }, listedAt: { type: Date, default: null }, finishedAt: { type: Date, default: null },
+  problem: { type: String, default: null }, createdBy: { type: id, ref: "User", required: true },
+}, { timestamps: true, minimize: false });
+export type CampaignDoc = HydratedDocument<CampaignFields>;
+export const Campaign = mongoose.model<CampaignFields>("Campaign", campaignSchema);
+
+const RECEIVER_STATUSES: ReceiverStatus[] = ["waiting", "sending", "sent", "delivered", "read", "failed", "skipped"];
+/** One party in one campaign. */
+const receiverSchema = new Schema({
+  campaignId: { type: id, ref: "Campaign", required: true },
+  contactId: { type: id, ref: "Contact", required: true },
+  status: { type: String, enum: RECEIVER_STATUSES, default: "waiting" },
+  tries: { type: Number, default: 0 },
+  nextTryAt: { type: Date, default: Date.now },
+  triedAt: { type: Date, default: null },
+  error: { type: String, default: null },
+  repliedAt: { type: Date, default: null },
+  /** The first thing they wrote back, and the first button they tapped. */
+  reply: { type: String, default: "" },
+  tapped: { type: String, default: "" },
+});
+receiverSchema.index({ campaignId: 1, contactId: 1 }, { unique: true });
+receiverSchema.index({ campaignId: 1, status: 1, nextTryAt: 1 });
+receiverSchema.index({ status: 1, triedAt: 1 });
+export type ReceiverDoc = HydratedDocument<InferSchemaType<typeof receiverSchema>>;
+export const Receiver = mongoose.model("Receiver", receiverSchema);
+
+const complaintSchema = new Schema({
+  no: { type: String, required: true, index: true },
+  contactId: { type: id, ref: "Contact", required: true, index: true },
+  area: { type: String, default: "" }, machineNo: { type: String, default: "" }, category: { type: String, default: "" }, issue: { type: String, default: "" },
+  /** The message that holds the photo. */
+  photoId: { type: id, ref: "Message", default: null },
+  status: { type: String, enum: COMPLAINT_STATUSES, default: "Open" },
+  assignedTo: { type: id, ref: "User", default: null },
+  notes: [{ _id: false, by: String, text: String, at: Date }],
+  closedAt: { type: Date, default: null },
+}, { timestamps: true });
+complaintSchema.index({ status: 1, createdAt: -1 });
+export type ComplaintDoc = HydratedDocument<InferSchemaType<typeof complaintSchema>>;
+export const Complaint = mongoose.model("Complaint", complaintSchema);
+
+const savedReplySchema = new Schema({ name: { type: String, required: true, trim: true }, text: { type: String, required: true } }, { timestamps: true });
+export const SavedReply = mongoose.model("SavedReply", savedReplySchema);
+
+export interface RoleAccessFields { _id: string; access: Access }
+const roleAccessSchema = new Schema<RoleAccessFields>({ _id: { type: String, required: true }, access: { type: Schema.Types.Mixed, required: true } });
+export const RoleAccess = mongoose.model<RoleAccessFields>("RoleAccess", roleAccessSchema);
+
+export interface SettingFields { _id: string; value: Rates }
+const settingSchema = new Schema<SettingFields>({ _id: { type: String, required: true }, value: { type: Schema.Types.Mixed, required: true } });
+export const Setting = mongoose.model<SettingFields>("Setting", settingSchema);
+
+const activitySchema = new Schema({ userId: { type: id, ref: "User", default: null }, who: { type: String, required: true }, text: { type: String, required: true }, path: { type: String, default: null }, at: { type: Date, default: Date.now } });
+activitySchema.index({ at: -1 }, { expireAfterSeconds: 2 * 365 * 24 * 3600 });
+export const Activity = mongoose.model("Activity", activitySchema);
+
+/** Another app that wants to hear about changes here. */
+export interface HookFields { name: string; url: string; secret: string; events: HookEvent[]; active: boolean }
+const hookSchema = new Schema<HookFields>({ name: { type: String, required: true, trim: true }, url: { type: String, required: true }, secret: { type: String, required: true }, events: { type: [String], default: [] }, active: { type: Boolean, default: true } }, { timestamps: true });
+export const Hook = mongoose.model<HookFields>("Hook", hookSchema);
+
+const hookCallSchema = new Schema({
+  hookId: { type: id, ref: "Hook", required: true }, body: { type: String, required: true },
+  status: { type: String, enum: ["waiting", "done", "failed"], default: "waiting" }, tries: { type: Number, default: 0 }, nextTryAt: { type: Date, default: Date.now }, error: { type: String, default: null }, at: { type: Date, default: Date.now },
+});
+hookCallSchema.index({ status: 1, nextTryAt: 1 });
+hookCallSchema.index({ hookId: 1, at: -1 });
+hookCallSchema.index({ at: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
+export const HookCall = mongoose.model("HookCall", hookCallSchema);

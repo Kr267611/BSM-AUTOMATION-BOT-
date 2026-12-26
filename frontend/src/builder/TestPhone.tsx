@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { RotateCcw, SendHorizontal, X } from "lucide-react";
+import { Camera, RotateCcw, SendHorizontal, X } from "lucide-react";
 import type { Flow } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
 import { IconButton, messageOf } from "../ui.tsx";
@@ -7,7 +7,7 @@ import { IconButton, messageOf } from "../ui.tsx";
 type State = { boxId: string; tries: number; vars: Record<string, string>; waitMinutes: number | null };
 type Option = { id: string; label: string };
 type Line = { from: "me" | "bot" | "note"; text: string; options?: Option[] };
-type Input = { kind: "text" | "button"; text: string; replyId?: string } | { kind: "noInput" };
+type Input = { kind: "text" | "button" | "media"; text: string; replyId?: string; link?: string } | { kind: "noInput" };
 type Result = { state: State | null; contact: Record<string, string>; events: { kind: "bot" | "note"; text: string; options?: Option[] }[] };
 
 const PARTY = { name: "Test party", phone: "919800000000", city: "Surat" };
@@ -27,7 +27,7 @@ export function TestPhone({ flow, onWaiting, onClose }: { flow: Flow; onWaiting:
   async function step(input: Input) {
     if (busy) return;
     setBusy(true);
-    const mine: Line = input.kind === "noInput" ? { from: "note", text: "The party does not reply." } : { from: "me", text: input.text };
+    const mine: Line = input.kind === "noInput" ? { from: "note", text: "The party does not reply." } : { from: "me", text: input.kind === "media" ? "(a photo)" : input.text };
     setChat((c) => [...c, mine]);
     try {
       const r = await api<Result>("POST", "/bots/test", { flow, state, contact, input, firstOfDay: chat.length === 0 });
@@ -47,6 +47,8 @@ export function TestPhone({ flow, onWaiting, onClose }: { flow: Flow; onWaiting:
   }
   function restart() { setChat([]); setState(null); setContact(PARTY); }
 
+  const asked = state && flow.boxes.find((b) => b.id === state.boxId);
+  const wantsPhoto = asked?.type === "question" && asked.data.answer === "photo";
   const start = flow.boxes.find((b) => b.type === "start");
   const words = start && start.data.match !== "firstOfDay" ? start.data.rows.flatMap((r) => r.words.slice(0, 1)) : [];
   return (
@@ -68,6 +70,7 @@ export function TestPhone({ flow, onWaiting, onClose }: { flow: Flow; onWaiting:
       </div>
       <div className="phone-taps">
         {!state && words.map((w) => <button key={w} type="button" disabled={busy} onClick={() => step({ kind: "button", text: w, replyId: w })}>{w}</button>)}
+        {wantsPhoto && <button type="button" disabled={busy} onClick={() => step({ kind: "media", text: "", link: "(the photo)" })}><Camera size={16} aria-hidden /> Send a photo</button>}
         {state?.waitMinutes && <button type="button" disabled={busy} onClick={() => step({ kind: "noInput" })}>Party does not reply for {state.waitMinutes} minutes</button>}
       </div>
       <form onSubmit={send}>

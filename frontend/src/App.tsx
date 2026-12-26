@@ -1,17 +1,26 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createBrowserRouter, Navigate, NavLink, Outlet, RouterProvider, useLocation, useRouteError } from "react-router-dom";
-import { Bot, Contact, House, KeyRound, LogOut, Menu, MessagesSquare, Plug, Users, type LucideIcon } from "lucide-react";
-import type { Person } from "../../shared/api.ts";
+import { Bot, Contact, History, House, IndianRupee, KeyRound, LayoutTemplate, LogOut, Megaphone, Menu, MessagesSquare, Plug, Users, Wrench, type LucideIcon } from "lucide-react";
+import type { Me } from "../../shared/api.ts";
 import { api, whenLoggedOut } from "./api.ts";
 import { BotsPage } from "./pages/Bots.tsx";
+import { CampaignEditor } from "./pages/CampaignEditor.tsx";
+import { CampaignPage } from "./pages/CampaignReport.tsx";
+import { CampaignsPage } from "./pages/Campaigns.tsx";
 import { ChatsPage } from "./pages/Chats.tsx";
+import { ComplaintsPage } from "./pages/Complaints.tsx";
 import { ContactsPage } from "./pages/Contacts.tsx";
 import { HomePage } from "./pages/Home.tsx";
+import { ImportPage } from "./pages/ImportContacts.tsx";
 import { LoginPage } from "./pages/Login.tsx";
 import { PasswordDialog } from "./pages/PasswordDialog.tsx";
+import { ActivityPage, CostsPage } from "./pages/Reports.tsx";
+import { FieldsPage, SegmentsPage } from "./pages/Segments.tsx";
 import { SettingsPage } from "./pages/Settings.tsx";
-import { TeamPage } from "./pages/Team.tsx";
-import { canBuild, Session, useSession } from "./session.ts";
+import { RolesPage, TeamPage } from "./pages/Team.tsx";
+import { TemplateEditorPage } from "./pages/TemplateEditor.tsx";
+import { RepliesPage, TemplatesPage } from "./pages/Templates.tsx";
+import { Session, useMay, useSession } from "./session.ts";
 import { Button, IconButton, Loading } from "./ui.tsx";
 
 const Builder = lazy(() => import("./builder/Builder.tsx"));
@@ -23,19 +32,33 @@ const router = createBrowserRouter([{
     { path: "/", element: <HomePage /> },
     { path: "/chats/:id?", element: <ChatsPage /> },
     { path: "/contacts", element: <ContactsPage /> },
+    { path: "/contacts/import", element: <ImportPage /> },
+    { path: "/contacts/segments", element: <SegmentsPage /> },
+    { path: "/contacts/fields", element: <FieldsPage /> },
+    { path: "/complaints/:id?", element: <ComplaintsPage /> },
+    { path: "/campaigns", element: <CampaignsPage /> },
+    { path: "/campaigns/new", element: <CampaignEditor known={null} /> },
+    { path: "/campaigns/:id", element: <CampaignPage /> },
+    { path: "/templates", element: <TemplatesPage /> },
+    { path: "/templates/replies", element: <RepliesPage /> },
+    { path: "/templates/new", element: <TemplateEditorPage /> },
+    { path: "/templates/:id", element: <TemplateEditorPage /> },
     { path: "/bots", element: <BotsPage /> },
     { path: "/bots/:id", element: <Suspense fallback={<Loading />}><Builder /></Suspense> },
+    { path: "/costs", element: <CostsPage /> },
+    { path: "/activity", element: <ActivityPage /> },
     { path: "/settings", element: <SettingsPage /> },
     { path: "/team", element: <TeamPage /> },
+    { path: "/team/roles", element: <RolesPage /> },
     { path: "*", element: <Navigate to="/" replace /> },
   ],
 }]);
 
 export function App() {
-  const [me, setMe] = useState<Person | null | undefined>(undefined);
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => {
     whenLoggedOut(() => setMe(null));
-    api<Person>("GET", "/me").then(setMe, () => setMe(null));
+    api<Me>("GET", "/me").then(setMe, () => setMe(null));
   }, []);
   const logOut = useCallback(() => { void api("POST", "/logout").finally(() => setMe(null)); }, []);
   const session = useMemo(() => (me ? { me, logOut } : null), [me, logOut]);
@@ -47,6 +70,7 @@ export function App() {
 
 function Layout() {
   const { me, logOut } = useSession();
+  const may = useMay();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -55,9 +79,9 @@ function Layout() {
 
   const groups: [path: string, name: string, icon: LucideIcon, show: boolean][][] = [
     [["/", "Home", House, true]],
-    [["/chats", "Chats", MessagesSquare, true], ["/contacts", "Contacts", Contact, true]],
-    [["/bots", "Bots", Bot, canBuild(me)]],
-    [["/settings", "Connections", Plug, canBuild(me)], ["/team", "Team", Users, me.role === "Admin"]],
+    [["/chats", "Chats", MessagesSquare, true], ["/contacts", "Contacts", Contact, may("contacts")], ["/complaints", "Complaints", Wrench, may("complaints")]],
+    [["/campaigns", "Campaigns", Megaphone, may("campaigns")], ["/templates", "Templates", LayoutTemplate, may("templates")], ["/bots", "Bots", Bot, may("bots")]],
+    [["/costs", "Costs", IndianRupee, may("costs")], ["/activity", "Activity", History, may("activity")], ["/settings", "Connections", Plug, may("connections")], ["/team", "Team", Users, me.role === "Admin"]],
   ];
   return (
     <div className={`app ${inBuilder ? "app-builder" : ""} ${open ? "menu-open" : ""}`}>

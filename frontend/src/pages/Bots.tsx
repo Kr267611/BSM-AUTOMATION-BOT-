@@ -6,11 +6,13 @@ import { BOX_NAMES } from "../../../shared/flow.ts";
 import { api, ApiFailure } from "../api.ts";
 import { BOX_INFO } from "../builder/boxInfo.ts";
 import { silk, Swatch } from "../cloth.tsx";
+import { useMay } from "../session.ts";
 import { Button, Dialog, Empty, ErrorNote, Field, IconButton, Loading, messageOf, plural, Toggle, useLoad, when } from "../ui.tsx";
 
 const STARTS_ON = { exact: "When a party taps or writes", contains: "When a message has the word", firstOfDay: "When a party writes for the first time that day" };
 
 export function BotsPage() {
+  const change = useMay()("bots", "change");
   const { data, error, reload } = useLoad(useCallback(() => api<BotRow[]>("GET", "/bots"), []));
   const [problem, setProblem] = useState<{ text: string; botId?: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -29,14 +31,14 @@ export function BotsPage() {
 
   return (
     <div className="page">
-      <header className="page-head"><h1>Bots</h1><Button look="main" onClick={() => setAdding(true)}><Plus size={17} /> New bot</Button></header>
+      <header className="page-head"><h1>Bots</h1>{change && <Button look="main" onClick={() => setAdding(true)}><Plus size={17} /> New bot</Button>}</header>
       {problem && <div className="note note-error" role="alert"><span>{problem.text}</span>{problem.botId && <Link to={`/bots/${problem.botId}`}>Open the bot</Link>}</div>}
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : data.length === 0 ? (
-        <Empty title="No bots yet"><p>A bot answers when a party taps a button or writes certain words.</p><Button look="main" onClick={() => setAdding(true)}>Make the first bot</Button></Empty>
+        <Empty title="No bots yet"><p>A bot answers when a party taps a button or writes certain words.</p>{change && <Button look="main" onClick={() => setAdding(true)}>Make the first bot</Button>}</Empty>
       ) : (
         <ul className="samples">
-          {data.map((b) => <Sample key={b.id} bot={b} busy={busy === b.id} onRun={(action) => run(b, action)} onDelete={() => setRemoving(b)} />)}
+          {data.map((b) => <Sample key={b.id} bot={b} change={change} busy={busy === b.id} onRun={(action) => run(b, action)} onDelete={() => setRemoving(b)} />)}
         </ul>
       )}
       {adding && <NewBot onClose={() => setAdding(false)} />}
@@ -51,7 +53,7 @@ export function BotsPage() {
 }
 
 /** One bot, shown as in a mill's sample book: a swatch woven from its lines, and what it does. */
-function Sample({ bot, busy, onRun, onDelete }: { bot: BotRow; busy: boolean; onRun: (action: () => Promise<unknown>) => void; onDelete: () => void }) {
+function Sample({ bot, change, busy, onRun, onDelete }: { bot: BotRow; change: boolean; busy: boolean; onRun: (action: () => Promise<unknown>) => void; onDelete: () => void }) {
   const rows = bot.match === "firstOfDay" ? [] : bot.starts;
   return (
     <li className="sample">
@@ -69,12 +71,12 @@ function Sample({ bot, busy, onRun, onDelete }: { bot: BotRow; busy: boolean; on
         {bot.errors > 0 && <p className="bad"><CircleAlert size={16} aria-hidden /> {plural(bot.errors, "thing")} to fix before it can be on</p>}
       </div>
       <div className="sample-side">
-        <span className="live">{bot.active ? "On" : "Off"}<Toggle on={bot.active} busy={busy} label={`${bot.name} is ${bot.active ? "on" : "off"}`} onChange={(active) => onRun(() => api("POST", `/bots/${bot.id}/active`, { active }))} /></span>
+        <span className="live">{bot.active ? "On" : "Off"}{change && <Toggle on={bot.active} busy={busy} label={`${bot.name} is ${bot.active ? "on" : "off"}`} onChange={(active) => onRun(() => api("POST", `/bots/${bot.id}/active`, { active }))} />}</span>
         <p className="muted small">Changed {when(bot.updatedAt)}</p>
-        <div className="row tight">
+        {change && <div className="row tight">
           <IconButton label={`Copy ${bot.name}`} disabled={busy} onClick={() => onRun(() => api("POST", `/bots/${bot.id}/copy`))}><Copy size={18} /></IconButton>
           <IconButton label={`Delete ${bot.name}`} disabled={busy} onClick={onDelete}><Trash2 size={18} /></IconButton>
-        </div>
+        </div>}
       </div>
     </li>
   );
@@ -86,7 +88,7 @@ function NewBot({ onClose }: { onClose: () => void }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     try {
-      const bot = await api<BotFull>("POST", "/bots", { name: new FormData(e.currentTarget).get("name") });
+      const bot = await api<BotFull>("POST", "/bots", Object.fromEntries(new FormData(e.currentTarget)));
       go(`/bots/${bot.id}`);
     } catch (err) { setError(messageOf(err)); }
   }
@@ -94,7 +96,12 @@ function NewBot({ onClose }: { onClose: () => void }) {
     <Dialog title="New bot" onClose={onClose}>
       <form onSubmit={submit}>
         {error && <ErrorNote>{error}</ErrorNote>}
-        <Field label="Name" hint="Only your team sees it.">{(id) => <input id={id} name="name" required maxLength={100} autoFocus />}</Field>
+        <Field label="Name" hint="Only your team sees it.">{(id) => <input id={id} name="name" required maxLength={100} data-focus />}</Field>
+        <fieldset className="stack">
+          <legend>Start with</legend>
+          <label className="option"><input type="radio" name="start" value="empty" defaultChecked /><span><strong>An empty drawing</strong><br /><span className="muted">You add every box yourself</span></span></label>
+          <label className="option"><input type="radio" name="start" value="complaints" /><span><strong>Complaint desk</strong><br /><span className="muted">Asks area, machine, problem and photo, gives a number and tells the team</span></span></label>
+        </fieldset>
         <Button look="main" type="submit">Make bot</Button>
       </form>
     </Dialog>

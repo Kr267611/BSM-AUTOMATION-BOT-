@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
-import type { Person } from "../../../shared/api.ts";
+import type { Me } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { silk, Stripes } from "../cloth.tsx";
 import { Button, ErrorNote, Field, messageOf } from "../ui.tsx";
 
-export function LoginPage({ onLogin }: { onLogin: (me: Person) => void }) {
+export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -13,7 +13,7 @@ export function LoginPage({ onLogin }: { onLogin: (me: Person) => void }) {
     const form = new FormData(e.currentTarget);
     setBusy(true);
     try {
-      onLogin(await api<Person>("POST", "/login", { email: form.get("email"), password: form.get("password") }));
+      onLogin(await api<Me>("POST", "/login", { email: form.get("email"), password: form.get("password") }));
     } catch (err) {
       setError(messageOf(err));
       setBusy(false);

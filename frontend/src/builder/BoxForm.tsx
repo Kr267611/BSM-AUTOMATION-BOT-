@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
-import type { PersonName, Settings } from "../../../shared/api.ts";
-import { boxTitle, ENGAGEMENT, knownWords, LIMITS, outputsOf, type Box, type BoxData, type BoxType, type Flow, type Problem, type RuleOp } from "../../../shared/flow.ts";
+import type { ContactSetup, PersonName, Settings } from "../../../shared/api.ts";
+import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, knownWords, LIMITS, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem, type RuleOp } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
 import { Button, ErrorNote, Field, IconButton, messageOf, useLoad } from "../ui.tsx";
 import { CONTACT_FIELDS } from "./boxInfo.ts";
@@ -44,7 +44,7 @@ export function BoxForm({ box, flow, problems, people, onChange, onConnect, onSh
 
 const FORMS: { [T in BoxType]: (p: Props<T>) => ReactNode } = {
   start: StartForm, message: MessageForm, question: QuestionForm, save: SaveForm, check: CheckForm,
-  counter: CounterForm, sheet: SheetForm, goto: GotoForm, alert: AlertForm, handover: HandoverForm,
+  counter: CounterForm, sheet: SheetForm, goto: GotoForm, alert: AlertForm, handover: HandoverForm, complaint: ComplaintForm,
 };
 
 function StartForm({ data, set }: Props<"start">) {
@@ -88,9 +88,10 @@ function QuestionForm({ data, set, words }: Props<"question">) {
       <TextWithWords label="Question" value={data.text} onChange={(text) => set({ text })} words={words} max={data.answer === "options" ? LIMITS.textWithOptions : LIMITS.text} rows={4} />
       <Field label="The party answers by">
         {(id) => (
-          <select id={id} value={data.answer} onChange={(e) => set({ answer: e.target.value as "options" | "text" })}>
+          <select id={id} value={data.answer} onChange={(e) => set({ answer: e.target.value as BoxData["question"]["answer"] })}>
             <option value="options">choosing an option</option>
             <option value="text">writing anything</option>
+            <option value="photo">sending a photo</option>
           </select>
         )}
       </Field>
@@ -112,7 +113,7 @@ function QuestionForm({ data, set, words }: Props<"question">) {
         {(id) => <input id={id} value={data.saveAs} onChange={(e) => set({ saveAs: e.target.value })} />}
       </Field>
       <Field label="If the answer does not fit, say (optional)" hint={data.answer === "options" ? "The options are sent again with it." : undefined}>
-        {(id) => <input id={id} value={data.retryText} placeholder={data.answer === "options" ? "Please choose one of these options." : "The question again"} onChange={(e) => set({ retryText: e.target.value })} />}
+        {(id) => <input id={id} value={data.retryText} placeholder={{ options: "Please choose one of these options.", text: "The question again", photo: "Please send a photo." }[data.answer]} onChange={(e) => set({ retryText: e.target.value })} />}
       </Field>
       <Field label="Ask again up to">
         {(id) => <select id={id} value={data.maxRetries} onChange={(e) => set({ maxRetries: Number(e.target.value) })}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 0 ? "never" : n === 1 ? "1 time" : `${n} times`}</option>)}</select>}
@@ -124,7 +125,9 @@ function QuestionForm({ data, set, words }: Props<"question">) {
 }
 
 function SaveForm({ data, set, words }: Props<"save">) {
-  const own = data.to === "contact" && !(data.field in CONTACT_FIELDS);
+  const { data: setup } = useLoad(useCallback(() => api<ContactSetup>("GET", "/contacts/setup"), []));
+  const known = { ...CONTACT_FIELDS, ...Object.fromEntries((setup?.fields ?? []).map((f) => [f.key, f.label])) };
+  const own = data.to === "contact" && !(data.field in known);
   return (
     <>
       <Field label="Keep it" hint={data.to === "contact" ? "Stays on the contact for good. Other bots can use it too." : "Only for this chat with this bot."}>
@@ -139,8 +142,8 @@ function SaveForm({ data, set, words }: Props<"save">) {
         <Field label="Field">
           {(id) => (
             <select id={id} value={own ? "" : data.field} onChange={(e) => set({ field: e.target.value, value: "" })}>
-              {Object.entries(CONTACT_FIELDS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              <option value="">A field of our own</option>
+              {Object.entries(known).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              <option value="">Another name</option>
             </select>
           )}
         </Field>
@@ -193,6 +196,18 @@ function CounterForm({ data, set }: Props<"counter">) {
       <Field label="Text before the number (optional)">{(id) => <input id={id} value={data.prefix} placeholder="C-" onChange={(e) => set({ prefix: e.target.value })} />}</Field>
       <Field label="Digits">{(id) => <input id={id} type="number" min={1} max={10} value={data.digits || ""} onChange={(e) => set({ digits: Number(e.target.value) })} />}</Field>
       <Field label="Keep the number as" hint={data.saveAs ? <>Use it later as {`{{${data.saveAs}}}`}.</> : "A short name such as complaintNo."}>{(id) => <input id={id} value={data.saveAs} onChange={(e) => set({ saveAs: e.target.value })} />}</Field>
+    </>
+  );
+}
+
+function ComplaintForm({ data, set, words }: Props<"complaint">) {
+  return (
+    <>
+      <p className="hint">Ask for these in question boxes first, keep each answer under a name, and insert it here. Leave out what you do not ask.</p>
+      {(Object.entries(COMPLAINT_FIELDS) as [ComplaintField, string][]).map(([key, name]) => <TextWithWords key={key} label={name} value={data[key]} onChange={(value) => set({ [key]: value })} words={words} />)}
+      <Field label="Text before the number (optional)">{(id) => <input id={id} value={data.prefix} placeholder="C-" onChange={(e) => set({ prefix: e.target.value })} />}</Field>
+      <Field label="Digits">{(id) => <input id={id} type="number" min={1} max={10} value={data.digits || ""} onChange={(e) => set({ digits: Number(e.target.value) })} />}</Field>
+      <Field label="Keep the number as" hint={data.saveAs ? <>Tell it to the party with {`{{${data.saveAs}}}`}.</> : "A short name such as complaintNo."}>{(id) => <input id={id} value={data.saveAs} onChange={(e) => set({ saveAs: e.target.value })} />}</Field>
     </>
   );
 }

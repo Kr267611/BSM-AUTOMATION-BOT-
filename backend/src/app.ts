@@ -8,10 +8,16 @@ import type { Env } from "./env.ts";
 import { errorHandler, HttpError } from "./http.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { botRoutes } from "./routes/bots.ts";
-import { chatRoutes, contactRoutes } from "./routes/chats.ts";
+import { campaignRoutes } from "./routes/campaigns.ts";
+import { chatRoutes, messageFileRoutes, savedReplyRoutes } from "./routes/chats.ts";
+import { complaintRoutes } from "./routes/complaints.ts";
+import { contactRoutes } from "./routes/contacts.ts";
+import { uploadRoutes } from "./routes/files.ts";
 import { homeRoutes } from "./routes/home.ts";
+import { activityRoutes, costRoutes } from "./routes/reports.ts";
 import { settingsRoutes, type Sheets } from "./routes/settings.ts";
 import { teamRoutes } from "./routes/team.ts";
+import { templateRoutes } from "./routes/templates.ts";
 import { webhookRoutes } from "./routes/webhooks.ts";
 import type { Deps } from "./services/conversation.ts";
 
@@ -29,11 +35,19 @@ export function createApp({ env, deps, sheets }: { env: Env; deps: Deps; sheets:
   app.use(compression());
   app.use("/api", express.json({ limit: "2mb" }), authRoutes(env)); // everything after this needs a login
   app.use("/api/bots", botRoutes);
-  app.use("/api/chats", chatRoutes);
+  app.use("/api/chats", chatRoutes(deps));
+  app.use("/api/replies", savedReplyRoutes);
+  app.use("/api/files", messageFileRoutes(deps));
+  app.use("/api/uploads", uploadRoutes);
   app.use("/api/contacts", contactRoutes);
+  app.use("/api/complaints", complaintRoutes);
+  app.use("/api/templates", templateRoutes(deps));
+  app.use("/api/campaigns", campaignRoutes(deps));
+  app.use("/api/costs", costRoutes);
+  app.use("/api/activity", activityRoutes);
   app.use("/api/home", homeRoutes(deps));
   app.use("/api/team", teamRoutes);
-  app.use("/api/settings", settingsRoutes(env, sheets));
+  app.use("/api/settings", settingsRoutes(env, sheets, deps.account));
   app.use("/api", () => { throw new HttpError(404, "Not found."); });
 
   if (existsSync(WEB)) {

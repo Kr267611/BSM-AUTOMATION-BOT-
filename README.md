@@ -3,16 +3,21 @@
 In-house WhatsApp platform for Bhaskar Silk Mills. Bots are drawn on a canvas, tried on a test phone, and then answer
 parties on WhatsApp.
 
-**Works now (Part 1)**
+**What it does**
 
-- Bot canvas: messages, questions with buttons or lists, conditions, saved values, numbers such as `C-0001`, Google Sheet
-  rows, team alerts, jumps and handing the chat to a person
-- Test phone that runs the drawing before it is saved; nothing is sent
-- "Rediscover replies", a ready bot for the five template buttons. It is off until its `[[blanks]]` are filled in
-- Chats, contacts, opt-out, team logins with roles, and a page that shows what is connected
+- **Bots**: a canvas with messages, questions, conditions, saved values, Google Sheet rows, team alerts, complaints, jumps and
+  handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Two bots come ready:
+  "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk
+- **Chats**: reply with text, files, saved replies or templates, give a chat to a person, and see until when free text is allowed
+- **Contacts**: import from Excel or CSV, your own fields, tags, segments that keep themselves up to date, and opt-out
+- **Templates**: write them, send them to Meta for approval, and bring in the ones Meta already has
+- **Campaigns**: one template to a segment, now or later, with what it will cost, a report, a follow-up, and Excel
+- **Complaints**: a number, a photo, a status, a person and notes, from the bot or by hand
+- **Costs, Activity, Team**: what messages cost, who did what, and what each role may see or change
+- **Connections**: the health of the number, Google Sheets, and calls to your own programs when something happens
 
-**Comes later:** contact import, segments and complaint records (Part 2), templates, campaigns and automations (Part 3),
-replying from Live Chat (Part 4). See the [design](docs/superpowers/specs/2026-12-25-whatsapp-platform-design.md).
+**Not built:** automations, payments, ads and mini-apps. See the
+[first design](docs/superpowers/specs/2026-12-25-whatsapp-platform-design.md) for the reasons behind the bot part.
 
 ## Run it on a computer
 

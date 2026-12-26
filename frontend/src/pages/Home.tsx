@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 import type { AlertRow, Home } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { silk, Stripes, UNDYED } from "../cloth.tsx";
-import { Button, ErrorNote, Initials, Loading, plural, useLoad, when } from "../ui.tsx";
+import { Button, ErrorNote, Initials, Loading, plural, useLoad, useRepeat, when } from "../ui.tsx";
 
 export function HomePage() {
   const { data, error, reload, setData } = useLoad(useCallback(() => api<Home>("GET", "/home"), []));
-  useEffect(() => { const t = setInterval(() => { if (!document.hidden) void reload(); }, 30_000); return () => clearInterval(t); }, [reload]);
+  useRepeat(reload, 30);
 
   async function seen(id: string) {
     setData((h) => h && { ...h, alerts: h.alerts.filter((a) => a.id !== id) });
@@ -17,12 +17,12 @@ export function HomePage() {
 
   if (error && !data) return <div className="page"><ErrorNote retry={reload}>{error}</ErrorNote></div>;
   if (!data) return <Loading />;
-  const { today, taps, alerts, system } = data;
+  const { today, taps, alerts, system, waiting, campaigns } = data;
   return (
     <div className="page home">
       <header>
-        <h1>{today.received + today.sent === 0 ? "No messages yet today" : `${plural(today.received, "message")} in, ${plural(today.sent, "reply", "replies")} out today`}</h1>
-        {today.failed > 0 && <p className="bad strong">{plural(today.failed, "reply", "replies")} could not be sent today. Open the chat to see why.</p>}
+        <h1>{today.received + today.sent === 0 ? "No messages yet today" : `${plural(today.received, "message")} in, ${today.sent.toLocaleString("en-IN")} out today`}</h1>
+        {today.failed > 0 && <p className="bad strong">{plural(today.failed, "message")} could not be sent today. Open the chat to see why.</p>}
       </header>
 
       {system && (
@@ -36,6 +36,12 @@ export function HomePage() {
       <Week taps={taps} />
 
       <section>
+        <h2>To do</h2>
+        <ul className="todo">
+          <li><Link to="/chats"><strong>{waiting.chats}</strong> {waiting.chats === 1 ? "party waits" : "parties wait"} for a person</Link></li>
+          {waiting.complaints !== null && <li><Link to="/complaints"><strong>{waiting.complaints}</strong> {waiting.complaints === 1 ? "complaint is" : "complaints are"} not closed</Link></li>}
+          {campaigns.map((c) => <li key={c.id}><Link to={`/campaigns/${c.id}`}><strong>{c.total ? Math.round((c.done / c.total) * 100) : 0}%</strong> of {c.name} is sent</Link></li>)}
+        </ul>
         <h2>For you</h2>
         {alerts.length === 0 ? <p className="muted">Nothing is waiting for you. When a bot hands you a party, it shows up here.</p> : <Alerts list={alerts} onSeen={seen} />}
       </section>

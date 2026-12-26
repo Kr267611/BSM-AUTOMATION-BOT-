@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MetaError, whatNext } from "../src/whatsapp/graph.ts";
 import { metaSender, noSender } from "../src/whatsapp/sender.ts";
 
 function stub(status: number, reply: unknown) {
@@ -57,4 +58,24 @@ test("Meta's reason is passed on, without the token", async () => {
 test("with no connection set up, sending says so", async () => {
   assert.equal(noSender.ready, false);
   await assert.rejects(noSender.send(to, { text: "Hi" }), /not set up/);
+});
+
+test("a template and files go out in WhatsApp's form", async () => {
+  const { calls, sender } = stub(200, ok);
+  const template = { name: "hello", language: { code: "en" }, components: [] };
+  await sender.send(to, { template });
+  await sender.send(to, { file: { kind: "document", waId: "m1", caption: "Price list", name: "prices.pdf" } });
+  await sender.send(to, { file: { kind: "image", waId: "m2", caption: "", name: "a.png" } });
+  await sender.send(to, { file: { kind: "audio", waId: "m3", caption: "not allowed here", name: "a.ogg" } });
+  assert.deepEqual([calls[0]!.body.type, calls[0]!.body.template], ["template", template]);
+  assert.deepEqual(calls[1]!.body.document, { id: "m1", caption: "Price list", filename: "prices.pdf" });
+  assert.deepEqual(calls[2]!.body.image, { id: "m2" });
+  assert.deepEqual(calls[3]!.body.audio, { id: "m3" });
+});
+
+test("what a failed send means for the rest of a campaign", () => {
+  const notConnected = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  assert.deepEqual([130429, 131042, 131049, 131026, null].map((code) => whatNext(new MetaError("x", code))), ["tryAgain", "stopAll", "failed", "failed", "failed"]);
+  // After a timeout the message may have arrived, so it is not sent twice.
+  assert.deepEqual([whatNext(notConnected), whatNext(new DOMException("late", "TimeoutError"))], ["tryAgain", "failed"]);
 });
