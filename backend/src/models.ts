@@ -160,7 +160,7 @@ const fieldSchema = new Schema({
 }, { timestamps: true });
 export const Field = mongoose.model("Field", fieldSchema);
 
-export interface SegmentFields { name: string; filter: Filter }
+export interface SegmentFields { name: string; filter: Filter; createdAt: Date }
 const segmentSchema = new Schema<SegmentFields>({ name: { type: String, required: true, trim: true }, filter: { type: Schema.Types.Mixed, required: true } }, { timestamps: true, minimize: false });
 export const Segment = mongoose.model<SegmentFields>("Segment", segmentSchema);
 

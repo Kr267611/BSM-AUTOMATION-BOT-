@@ -111,7 +111,7 @@ export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: 
 
 /** Stops a campaign from being started half ready. */
 export async function assertReady(c: Pick<CampaignDoc, "templateId" | "values" | "fileId" | "audience">, deps: Deps): Promise<TemplateDoc> {
-  if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. See Connections.");
+  if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. Open Channels, then WhatsApp number.");
   const template = await Template.findById(c.templateId);
   if (!template) throw new HttpError(422, "Choose a template.");
   if (template.status !== "Approved") throw new HttpError(422, "Meta has not approved this template yet.");

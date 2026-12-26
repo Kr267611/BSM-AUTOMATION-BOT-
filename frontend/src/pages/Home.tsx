@@ -1,10 +1,12 @@
 import { useCallback, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { Check } from "lucide-react";
-import type { AlertRow, Home } from "../../../shared/api.ts";
+import { Bot, Check, LayoutTemplate, Megaphone, MessagesSquare, Upload } from "lucide-react";
+import type { AlertRow, Home, Overview } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { silk, Stripes, UNDYED } from "../cloth.tsx";
-import { Button, ErrorNote, Initials, Loading, plural, useLoad, useRepeat, when } from "../ui.tsx";
+import { DayChart } from "../DayChart.tsx";
+import { useMay } from "../session.ts";
+import { Button, ErrorNote, Initials, Loading, PeriodChoice, plural, useLoad, useRepeat, when, type Period } from "../ui.tsx";
 
 export function HomePage() {
   const { data, error, reload, setData } = useLoad(useCallback(() => api<Home>("GET", "/home"), []));
@@ -27,13 +29,18 @@ export function HomePage() {
 
       {system && (
         <div className="stack">
-          {system.liveBots === 0 && <div className="note"><span>No bot is on, so nobody gets an automatic reply.</span><Link to="/bots">Open bots</Link></div>}
-          {!system.sendingReady && <div className="note"><span>WhatsApp sending is not connected yet. You can still build bots and try them on the test phone.</span><Link to="/settings">See connections</Link></div>}
-          {system.stuckRows > 0 && <div className="note note-error"><span>{plural(system.stuckRows, "row")} could not be written to Google Sheets: {system.stuckReason}.</span><Link to="/settings">Fix this</Link></div>}
+          {system.liveBots === 0 && <div className="note"><span>No chatbot is on, so nobody gets an automatic reply.</span><Link to="/bots">Open chatbots</Link></div>}
+          {!system.sendingReady && <div className="note"><span>WhatsApp sending is not connected yet. You can still build bots and try them on the test phone.</span><Link to="/whatsapp">Connect the number</Link></div>}
+          {system.stuckRows > 0 && <div className="note note-error"><span>{plural(system.stuckRows, "row")} could not be written to Google Sheets: {system.stuckReason}.</span><Link to="/google">Fix this</Link></div>}
         </div>
       )}
 
-      <Week taps={taps} />
+      <QuickLinks />
+
+      <div className="home-main">
+        <OverviewPart />
+        <Week taps={taps} />
+      </div>
 
       <section>
         <h2>To do</h2>
@@ -46,6 +53,36 @@ export function HomePage() {
         {alerts.length === 0 ? <p className="muted">Nothing is waiting for you. When a bot hands you a party, it shows up here.</p> : <Alerts list={alerts} onSeen={seen} />}
       </section>
     </div>
+  );
+}
+
+function OverviewPart() {
+  const [days, setDays] = useState<Period>("30");
+  const { data, error, reload } = useLoad(useCallback(() => api<Overview>("GET", `/home/overview?days=${days}`), [days]));
+  if (error) return <ErrorNote retry={reload}>{error}</ErrorNote>;
+  if (!data || (!data.contacts && !data.campaigns)) return null;
+  const { contacts, campaigns } = data;
+  const added = contacts?.days.reduce((n, d) => n + d.count, 0) ?? 0;
+  return (
+    <section className="card">
+      <header className="page-head"><h2>{contacts ? "Contacts overview" : "Campaigns overview"}</h2><PeriodChoice value={days} onChange={setDays} /></header>
+      {contacts && <><p className="sum"><strong>{added.toLocaleString("en-IN")}</strong> <span className="muted">new {added === 1 ? "contact" : "contacts"}, {contacts.total.toLocaleString("en-IN")} in all</span></p><DayChart days={contacts.days} unit={["new contact", "new contacts"]} colour={silk(1)} /></>}
+      {campaigns && <dl className="totals">{([["Campaigns", campaigns.count], ["Messages sent", campaigns.sent], ["Delivered", campaigns.delivered], ["Read", campaigns.read]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v.toLocaleString("en-IN")}</dd></div>)}</dl>}
+    </section>
+  );
+}
+
+function QuickLinks() {
+  const may = useMay();
+  const links = ([
+    ["/chats", "Answer chats", MessagesSquare, true], ["/contacts/import", "Import contacts", Upload, may("contacts", "change")], ["/campaigns/new", "New campaign", Megaphone, may("campaigns", "change")],
+    ["/templates/new", "New template", LayoutTemplate, may("templates", "change")], ["/bots", "Manage chatbots", Bot, may("bots")],
+  ] as const).filter((l) => l[3]);
+  return (
+    <section className="quick">
+      <h2>Quick links</h2>
+      <ul>{links.map(([to, name, Icon]) => <li key={to}><Link to={to}><Icon size={20} aria-hidden /> {name}</Link></li>)}</ul>
+    </section>
   );
 }
 

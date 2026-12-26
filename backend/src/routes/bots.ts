@@ -6,6 +6,8 @@ import { idOf, me, read, requireAccess } from "../http.ts";
 import { Bot, Session } from "../models.ts";
 import { record } from "../services/activity.ts";
 import { botFull, botRow, emptyFlow, findBot, saveBot, setLive } from "../services/bots.ts";
+import { botStats } from "../services/botStats.ts";
+import { Period } from "../services/days.ts";
 import { complaintFlow } from "../starters.ts";
 
 const Name = z.string().trim().min(1, "give the bot a name").max(100);
@@ -35,6 +37,8 @@ botRoutes.post("/test", requireAccess("bots", "see"), async (req, res) => {
   }), req.body);
   res.json(await testStep(body));
 });
+
+botRoutes.get("/analytics", async (req, res) => { res.json(await botStats(read(Period, req.query).days)); });
 
 botRoutes.get("/:id", async (req, res) => { res.json(botFull(await findBot(idOf(req)))); });
 

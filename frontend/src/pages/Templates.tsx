@@ -6,14 +6,15 @@ import { LANGUAGES, type TemplateStatus } from "../../../shared/template.ts";
 import { api } from "../api.ts";
 import { useMay } from "../session.ts";
 import { TemplatePreview } from "../TemplatePreview.tsx";
-import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Loading, SearchBox, Tabs, useAction, useLoad, useRepeat } from "../ui.tsx";
+import { Button, Choice, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Loading, SearchBox, useAction, useLoad, useRepeat } from "../ui.tsx";
 
-export const TEMPLATE_TABS: [string, string][] = [["/templates", "Templates"], ["/templates/replies", "Saved replies"]];
 export const loadTemplates = () => api<TemplateList>("GET", "/templates");
 export const CATEGORY_NAMES: Record<string, string> = { MARKETING: "Marketing", UTILITY: "Utility", AUTHENTICATION: "Login code" };
 const STATUS: Record<TemplateStatus, [name: string, look: string]> = {
   Draft: ["Draft", ""], Pending: ["Meta is checking it", "badge-Warm"], Approved: ["Approved", "badge-on"], Rejected: ["Rejected by Meta", "badge-Stop"], Paused: ["Paused by Meta", "badge-Stop"], Disabled: ["Not usable", ""],
 };
+type Group = "All" | "Approved" | "Waiting" | "Drafts" | "Stopped";
+const GROUPS: Record<Exclude<Group, "All">, TemplateStatus[]> = { Approved: ["Approved"], Waiting: ["Pending"], Drafts: ["Draft"], Stopped: ["Rejected", "Paused", "Disabled"] };
 export const canEdit = (t: TemplateRow) => t.status === "Draft" || t.status === "Rejected" || t.status === "Paused";
 
 export function TemplateBadge({ status }: { status: TemplateStatus }) {
@@ -28,9 +29,10 @@ export function TemplatesPage() {
   const { data, error, reload } = useLoad(loadTemplates);
   const { error: failed, busy, run } = useAction();
   const [q, setQ] = useState("");
+  const [group, setGroup] = useState<Group>("All");
   const [removing, setRemoving] = useState<TemplateRow | null>(null);
   useRepeat(reload, 30, !!data?.items.some((t) => t.status === "Pending"));
-  const shown = data?.items.filter((t) => `${t.name} ${t.content.body}`.toLowerCase().includes(q.trim().toLowerCase())) ?? [];
+  const shown = data?.items.filter((t) => (group === "All" || GROUPS[group].includes(t.status)) && `${t.name} ${t.content.body}`.toLowerCase().includes(q.trim().toLowerCase())) ?? [];
   return (
     <div className="page">
       <header className="page-head">
@@ -42,14 +44,17 @@ export function TemplatesPage() {
           </div>
         )}
       </header>
-      <Tabs items={TEMPLATE_TABS} />
-      {data && !data.connected && <div className="note"><span>You can write templates now. Sending them to Meta for approval works once the WhatsApp Business account is connected.</span>{may("connections") && <Link to="/settings">See connections</Link>}</div>}
+      {data && !data.connected && <div className="note"><span>You can write templates now. Sending them to Meta for approval works once the WhatsApp Business account is connected.</span>{may("connections") && <Link to="/whatsapp">Connect the number</Link>}</div>}
       {(error || failed) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       {!data ? !error && <Loading /> : data.items.length === 0 ? (
         <Empty title="No templates yet"><p>WhatsApp needs an approved template whenever you write first, or more than 24 hours after a party's last message.</p>{change && <Button look="main" onClick={() => go("/templates/new")}>Write the first template</Button>}</Empty>
       ) : (
         <>
-          {data.items.length > 6 && <SearchBox label="Search templates" onChange={setQ} />}
+          <div className="row filters">
+            <SearchBox label="Search templates" onChange={setQ} />
+            <Choice label="State" value={group} options={(["All", ...Object.keys(GROUPS)] as Group[]).map((g) => [g, <>{g} <small>{g === "All" ? data.items.length : data.items.filter((t) => GROUPS[g].includes(t.status)).length}</small></>])} onChange={setGroup} />
+          </div>
+          {shown.length === 0 && <p className="muted">No template fits.</p>}
           <ul className="gallery">
             {shown.map((t) => (
               <li key={t.id}>
@@ -97,21 +102,20 @@ export function RepliesPage() {
   }
   return (
     <div className="page">
-      <header className="page-head"><h1>Templates</h1>{change && <Button look="main" onClick={() => setEditing("new")}><Plus size={17} aria-hidden /> New saved reply</Button>}</header>
-      <Tabs items={TEMPLATE_TABS} />
+      <header className="page-head"><h1>Saved replies</h1>{change && <Button look="main" onClick={() => setEditing("new")}><Plus size={17} aria-hidden /> New saved reply</Button>}</header>
       {(error || (failed && !editing)) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       {!data ? !error && <Loading /> : data.length === 0 ? (
         <Empty title="No saved replies yet"><p>Save texts that your team writes again and again, such as the mill's address. Anyone can then pick them in a chat.</p>{change && <Button look="main" onClick={() => setEditing("new")}>Save the first reply</Button>}</Empty>
       ) : (
-        <ul className="cards">
-          {data.map((r) => (
-            <li key={r.id} className="card">
-              <h2>{r.name}</h2>
-              <p className="clip">{r.text}</p>
-              {change && <div className="row tight"><IconButton label={`Edit ${r.name}`} onClick={() => setEditing(r)}><Pencil size={16} /></IconButton><IconButton label={`Delete ${r.name}`} onClick={() => setRemoving(r)}><Trash2 size={16} /></IconButton></div>}
-            </li>
-          ))}
-        </ul>
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Short name</th><th>Reply</th><th><span className="sr">Actions</span></th></tr></thead>
+            <tbody>{data.map((r) => (
+              <tr key={r.id}><td className="strong">{r.name}</td><td><p className="clip">{r.text}</p></td>
+                <td className="actions">{change && <div className="row tight"><IconButton label={`Edit ${r.name}`} onClick={() => setEditing(r)}><Pencil size={16} /></IconButton><IconButton label={`Delete ${r.name}`} onClick={() => setRemoving(r)}><Trash2 size={16} /></IconButton></div>}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
       )}
       {editing && (
         <Dialog title={known ? known.name : "New saved reply"} onClose={() => setEditing(null)}>

@@ -59,7 +59,7 @@ export function chatRoutes(deps: Deps) {
       z.object({ templateId: Id, values: SlotValues, headerFileId: Id.nullable().default(null) }),
     ]), req.body);
     const contact = await visibleContact(idOf(req), res);
-    if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. See Connections.");
+    if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. Open Channels, then WhatsApp number.");
     if (!("templateId" in body) && !windowOpen(contact, deps.now())) throw new HttpError(409, "The party last wrote more than 24 hours ago. WhatsApp allows only a template now.");
     const by = { userId: me(res)._id };
 

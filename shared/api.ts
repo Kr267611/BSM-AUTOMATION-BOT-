@@ -20,7 +20,7 @@ export type ContactRow = {
 };
 export type ContactPage = { items: ContactRow[]; more: boolean };
 export type ContactList = ContactPage & { total: number };
-export type Segment = { id: string; name: string; filter: Filter; count: number };
+export type Segment = { id: string; name: string; filter: Filter; count: number; createdAt: string };
 /** What the contact pages need around the list itself. */
 export type ContactSetup = { fields: FieldDef[]; tags: string[]; segments: Segment[] };
 export type ImportResult = { added: number; updated: number; same: number; skipped: { row: number; reason: string }[] };
@@ -94,6 +94,20 @@ export type Home = {
   campaigns: { id: string; name: string; done: number; total: number }[];
   /** Only for Admin and MIS. */
   system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null } | null;
+};
+
+/** One number for each day in India, the oldest first. */
+export type Days = { day: string; count: number }[];
+export type Overview = {
+  /** New contacts by day, and how many there are in all. Null: not for this person. */
+  contacts: { days: Days; total: number } | null;
+  campaigns: { count: number; sent: number; delivered: number; read: number } | null;
+};
+export type BotStats = {
+  replies: number; people: number; failed: number; days: Days;
+  /** `active` is null for a bot that was deleted. */
+  bots: { id: string; name: string; active: boolean | null; replies: number; people: number; failed: number }[];
+  taps: { text: string; count: number; people: number }[];
 };
 
 export type Settings = {

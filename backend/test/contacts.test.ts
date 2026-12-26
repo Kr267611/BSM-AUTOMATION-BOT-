@@ -113,7 +113,8 @@ test("segments and tags through the API", async () => {
   assert.equal((await api(cookie, "POST", "/api/contacts/segments/count", { filter })).body.count, 1);
   const { id } = (await api(cookie, "POST", "/api/contacts/segments", { name: "Surat", filter })).body;
   const setup = (await api(cookie, "GET", "/api/contacts/setup")).body;
-  assert.deepEqual([setup.tags, setup.segments], [["A", "B"], [{ id, name: "Surat", filter, count: 1 }]]);
+  assert.deepEqual([setup.tags, setup.segments], [["A", "B"], [{ id, name: "Surat", filter, count: 1, createdAt: setup.segments[0].createdAt }]]);
+  assert.ok(Date.now() - Date.parse(setup.segments[0].createdAt) < 60_000);
   const list = (await api(cookie, "GET", `/api/contacts?segment=${id}`)).body;
   assert.deepEqual([list.total, list.items.length], [1, 1]);
   assert.equal((await api(cookie, "GET", "/api/contacts?tag=A")).body.total, 1);

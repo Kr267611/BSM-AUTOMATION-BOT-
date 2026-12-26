@@ -92,7 +92,7 @@ contactRoutes.get("/setup", async (_req, res) => {
   const rows = await Promise.all(segments.map(async (s): Promise<SegmentRow> => {
     // A segment about a deleted field finds nobody.
     const count = await queryOf(s.filter).then((q) => Contact.countDocuments({ $and: [visibleTo(res), q] }), () => 0);
-    return { id: String(s._id), name: s.name, filter: s.filter, count };
+    return { id: String(s._id), name: s.name, filter: s.filter, count, createdAt: s.createdAt.toISOString() };
   }));
   // MongoDB also names the empty value of contacts without tags.
   res.json({ fields, tags: tags.filter(Boolean).sort(), segments: rows } satisfies ContactSetup);

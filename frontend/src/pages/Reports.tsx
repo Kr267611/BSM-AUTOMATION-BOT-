@@ -3,11 +3,11 @@ import { Link } from "react-router-dom";
 import { MESSAGE_KINDS, type ActivityRow, type Costs, type MessageKind } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { useMay } from "../session.ts";
-import { Button, Choice, Dialog, Empty, ErrorNote, Field, Loading, Pager, rupees, useAction, useLoad, when } from "../ui.tsx";
+import { Button, Dialog, Empty, ErrorNote, Field, Loading, Pager, PeriodChoice, rupees, useAction, useLoad, when, type Period } from "../ui.tsx";
 
 export function CostsPage() {
   const change = useMay()("costs", "change");
-  const [days, setDays] = useState<"7" | "30" | "90">("30");
+  const [days, setDays] = useState<Period>("30");
   const { data, error, reload } = useLoad(useCallback(() => api<Costs>("GET", `/costs?days=${days}`), [days]));
   const { error: failed, busy, run } = useAction();
   const [editing, setEditing] = useState(false);
@@ -19,8 +19,8 @@ export function CostsPage() {
   const nameOf = (kind: string) => MESSAGE_KINDS[kind as MessageKind] ?? kind;
   return (
     <div className="page">
-      <header className="page-head"><h1>Costs</h1>{change && data && <Button onClick={() => setEditing(true)}>Change the rates</Button>}</header>
-      <div className="row filters"><Choice label="How long" value={days} options={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} onChange={setDays} /></div>
+      <header className="page-head"><h1>Billing</h1>{change && data && <Button onClick={() => setEditing(true)}>Change the rates</Button>}</header>
+      <div className="row filters"><PeriodChoice value={days} onChange={setDays} /></div>
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : (
         <>
@@ -67,7 +67,7 @@ export function ActivityPage() {
   const { data, error, reload } = useLoad(useCallback(() => api<{ items: ActivityRow[]; more: boolean }>("GET", `/activity?page=${page}`), [page]));
   return (
     <div className="page">
-      <h1>Activity</h1>
+      <h1>Activity log</h1>
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : data.items.length === 0 ? <Empty title="Nothing yet"><p>Whoever sends a campaign, changes a bot or deletes something is written down here.</p></Empty> : (
         <div className="scroll"><table>

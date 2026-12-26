@@ -27,7 +27,7 @@ export function ChatsPage() {
   return (
     <div className={`chats ${id ? "chats-open" : ""}`}>
       <div className="chat-list">
-        <h1>Chats</h1>
+        <h1>Live chat</h1>
         <SearchBox label="Search name or number" onChange={(t) => { setQ(t); setPage(0); }} />
         <Choice<Show> label="Which chats" value={show} options={[["all", "All"], ["unread", "Unread"], ["waiting", "Waiting"], ...(all ? [["mine", "Mine"] as [Show, string]] : [])]} onChange={(s) => { setShow(s); setPage(0); }} />
         {error && <ErrorNote retry={reload}>{error}</ErrorNote>}

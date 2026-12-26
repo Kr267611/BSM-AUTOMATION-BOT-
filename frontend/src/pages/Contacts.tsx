@@ -6,10 +6,9 @@ import { OWN_FIELDS } from "../../../shared/contacts.ts";
 import { api } from "../api.ts";
 import { useMay } from "../session.ts";
 import { saveExcel } from "../sheetFile.ts";
-import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Initials, Loading, Pager, PersonSelect, phoneText, plural, SearchBox, Tabs, useAction, useLoad, useTeam, when } from "../ui.tsx";
+import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Initials, Loading, Pager, PersonSelect, phoneText, plural, SearchBox, useAction, useLoad, useTeam, when } from "../ui.tsx";
 import { ContactDialog } from "./ContactDialog.tsx";
 
-export const CONTACT_TABS: [string, string][] = [["/contacts", "People"], ["/contacts/segments", "Segments"], ["/contacts/fields", "Fields"]];
 export const loadSetup = () => api<ContactSetup>("GET", "/contacts/setup");
 
 export function ContactsPage() {
@@ -53,7 +52,6 @@ export function ContactsPage() {
           </div>
         )}
       </header>
-      <Tabs items={CONTACT_TABS} />
       <div className="row filters">
         <SearchBox label="Search name, number or city" onChange={(t) => show(() => setQ(t))} />
         <select aria-label="Segment" value={segment} onChange={(e) => show(() => setParams(e.target.value ? { segment: e.target.value } : {}))}>

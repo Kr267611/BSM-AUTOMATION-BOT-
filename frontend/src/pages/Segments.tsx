@@ -1,12 +1,12 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Megaphone, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { ContactSetup, Segment } from "../../../shared/api.ts";
 import { needsValue, RULE_OPS, ruleFields, ruleProblem, type FieldKind, type Filter, type Rule, type RuleField, type RuleOp } from "../../../shared/contacts.ts";
 import { api } from "../api.ts";
 import { useMay } from "../session.ts";
-import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Loading, plural, Tabs, useAction, useLoad } from "../ui.tsx";
-import { CONTACT_TABS, loadSetup } from "./Contacts.tsx";
+import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Loading, plural, useAction, useLoad, when } from "../ui.tsx";
+import { loadSetup } from "./Contacts.tsx";
 
 export function SegmentsPage() {
   const change = useMay()("contacts", "change");
@@ -17,28 +17,26 @@ export function SegmentsPage() {
   const [removing, setRemoving] = useState<Segment | null>(null);
   return (
     <div className="page">
-      <header className="page-head"><h1>Contacts</h1>{change && <Button look="main" onClick={() => setEditing("new")}><Plus size={17} aria-hidden /> New segment</Button>}</header>
-      <Tabs items={CONTACT_TABS} />
+      <header className="page-head"><h1>Segments</h1>{change && <Button look="main" onClick={() => setEditing("new")}><Plus size={17} aria-hidden /> New segment</Button>}</header>
       {(error || failed) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       {!data ? !error && <Loading /> : data.segments.length === 0 ? (
         <Empty title="No segments yet"><p>A segment is a list that keeps itself up to date, such as "Hot parties in Surat". Campaigns can go to a segment.</p>{change && <Button look="main" onClick={() => setEditing("new")}>Make the first segment</Button>}</Empty>
       ) : (
-        <ul className="cards">
-          {data.segments.map((s) => (
-            <li key={s.id} className="card">
-              <h2><Link to={`/contacts?segment=${s.id}`}>{s.name}</Link></h2>
-              <p className="big">{s.count.toLocaleString("en-IN")} <span className="muted">{s.count === 1 ? "contact" : "contacts"}</span></p>
-              <p className="muted">{describe(s.filter, ruleFields(data.fields, []))}</p>
-              {change && (
-                <div className="row tight">
-                  <Button look="quiet" onClick={() => go(`/campaigns/new?segment=${s.id}`)}>Write to them</Button>
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Segment</th><th>Who is in it</th><th className="num">Contacts</th><th>Made on</th><th><span className="sr">Actions</span></th></tr></thead>
+            <tbody>{data.segments.map((s) => (
+              <tr key={s.id}>
+                <td><Link className="strong" to={`/contacts?segment=${s.id}`}>{s.name}</Link></td><td>{describe(s.filter, ruleFields(data.fields, []))}</td><td className="num strong">{s.count.toLocaleString("en-IN")}</td><td className="nowrap">{when(s.createdAt)}</td>
+                <td className="actions">{change && <div className="row tight">
+                  <IconButton label={`New campaign to ${s.name}`} onClick={() => go(`/campaigns/new?segment=${s.id}`)}><Megaphone size={17} /></IconButton>
                   <IconButton label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil size={16} /></IconButton>
                   <IconButton label={`Delete ${s.name}`} onClick={() => setRemoving(s)}><Trash2 size={16} /></IconButton>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                </div>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       )}
       {editing && data && <SegmentDialog segment={editing === "new" ? null : editing} setup={data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
       {removing && <Confirm title={`Delete "${removing.name}"?`} action="Delete segment" keep="Keep it" danger onClose={() => setRemoving(null)} onYes={() => void run(async () => { await api("DELETE", `/contacts/segments/${removing.id}`); await reload(); })}>The contacts themselves stay.</Confirm>}
@@ -130,8 +128,7 @@ export function FieldsPage() {
   }
   return (
     <div className="page">
-      <header className="page-head"><h1>Contacts</h1>{change && <Button look="main" onClick={() => setAdding(true)}><Plus size={17} aria-hidden /> New field</Button>}</header>
-      <Tabs items={CONTACT_TABS} />
+      <header className="page-head"><h1>Custom fields</h1>{change && <Button look="main" onClick={() => setAdding(true)}><Plus size={17} aria-hidden /> New field</Button>}</header>
       {(error || (failed && !adding)) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       <p className="muted">Name, number, city, sales agent, engagement and tags are always there. Add a field for anything else you want to know about a party.</p>
       {!data ? !error && <Loading /> : data.fields.length > 0 && (

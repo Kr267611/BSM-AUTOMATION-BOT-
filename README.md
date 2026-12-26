@@ -5,16 +5,23 @@ parties on WhatsApp.
 
 **What it does**
 
-- **Bots**: a canvas with messages, questions, conditions, saved values, Google Sheet rows, team alerts, complaints, jumps and
+The menu has five parts, and each page shows its path at the top.
+
+- **Dashboard**: messages of today, new contacts by day, what campaigns reached, what parties tapped, and what waits for you
+- **Channels**
+  - *WhatsApp number*: its state and quality, how to connect it, and the latest calls
+  - *Templates*: write them, send them to Meta for approval, and bring in the ones Meta already has
+  - *Billing*: what messages cost, by kind and by campaign
+- **CRM**
+  - *Live chat*: reply with text, files, saved replies or templates, give a chat to a person, and see until when free text is allowed
+  - *Contacts*, *Custom fields*, *Segments*: import from Excel or CSV, your own fields, tags, groups that keep themselves up to date, and opt-out
+  - *Bulk campaigns*: one template to a segment, now or later, with what it will cost, a report, a follow-up, and Excel
+  - *Complaints*: a number, a photo, a status, a person and notes, from the bot or by hand
+  - *Triggers*: calls to your own programs when something happens
+- **Chatbots**: a canvas with messages, questions, conditions, saved values, Google Sheet rows, team alerts, complaints, jumps and
   handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Two bots come ready:
-  "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk
-- **Chats**: reply with text, files, saved replies or templates, give a chat to a person, and see until when free text is allowed
-- **Contacts**: import from Excel or CSV, your own fields, tags, segments that keep themselves up to date, and opt-out
-- **Templates**: write them, send them to Meta for approval, and bring in the ones Meta already has
-- **Campaigns**: one template to a segment, now or later, with what it will cost, a report, a follow-up, and Excel
-- **Complaints**: a number, a photo, a status, a person and notes, from the bot or by hand
-- **Costs, Activity, Team**: what messages cost, who did what, and what each role may see or change
-- **Connections**: the health of the number, Google Sheets, and calls to your own programs when something happens
+  "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk. *Analytics* shows what each bot did
+- **Workspace**: the team, what each role may see or change, Google Sheets, and who did what
 
 **Not built:** automations, payments, ads and mini-apps. See the
 [first design](docs/superpowers/specs/2026-12-25-whatsapp-platform-design.md) for the reasons behind the bot part.
@@ -52,8 +59,8 @@ npm ci --include=dev && npm run build && npm start
 
 Run **one** copy of the server. It keeps the messages of each chat in order, which two copies cannot do together.
 
-After the first login, open **Connections**. It shows the addresses to enter in the Meta app or in com.bot, and the email to
-share Google Sheets with.
+After the first login, open **Channels**, then **WhatsApp number**. It shows the addresses to enter in the Meta app or in
+com.bot. **Workspace**, then **Google Sheets** shows the email to share sheets with.
 
 ## Keep in mind
 

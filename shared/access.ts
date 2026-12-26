@@ -9,11 +9,11 @@ export const AREAS: Record<Area, { name: string; about: string; levels: Level[] 
   everyone: { name: "Chats of everyone", about: "Without this, only the chats given to them", levels: ["no", "see"] },
   contacts: { name: "Contacts", about: "Import, segments and fields need Change", levels: ["no", "see", "change"] },
   complaints: { name: "Complaints", about: "All complaints, not only their own parties'", levels: ["no", "see", "change"] },
-  campaigns: { name: "Campaigns", about: "Change can send to many parties at once", levels: ["no", "see", "change"] },
+  campaigns: { name: "Bulk campaigns", about: "Change can send to many parties at once", levels: ["no", "see", "change"] },
   templates: { name: "Templates and saved replies", about: "Everyone can use them in a chat", levels: ["no", "see", "change"] },
-  bots: { name: "Bots", about: "Change can switch bots on and off", levels: ["no", "see", "change"] },
-  costs: { name: "Costs", about: "Change can set the rates", levels: ["no", "see", "change"] },
-  connections: { name: "Connections", about: "WhatsApp, Google Sheets and other apps", levels: ["no", "see", "change"] },
+  bots: { name: "Chatbots", about: "Change can switch bots on and off", levels: ["no", "see", "change"] },
+  costs: { name: "Billing", about: "Change can set the rates", levels: ["no", "see", "change"] },
+  connections: { name: "Connections", about: "WhatsApp number, Google Sheets and triggers", levels: ["no", "see", "change"] },
   activity: { name: "Activity", about: "Who did what", levels: ["no", "see"] },
 };
 

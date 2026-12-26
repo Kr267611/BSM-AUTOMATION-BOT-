@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
 import { Check, Copy, User, X } from "lucide-react";
 import type { PersonName } from "../../shared/api.ts";
 import { api } from "./api.ts";
@@ -125,10 +124,6 @@ export function Confirm({ title, action, keep = "Cancel", danger, onYes, onClose
   );
 }
 
-export function Tabs({ items }: { items: [path: string, name: string][] }) {
-  return <nav className="tabs" aria-label="Parts of this page">{items.map(([path, name]) => <NavLink key={path} to={path} end>{name}</NavLink>)}</nav>;
-}
-
 /** One of a few, side by side. */
 export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, ReactNode][]; onChange: (value: T) => void }) {
   return (
@@ -137,6 +132,9 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
     </div>
   );
 }
+
+export type Period = "7" | "30" | "90";
+export const PeriodChoice = ({ value, onChange }: { value: Period; onChange: (value: Period) => void }) => <Choice label="How long" value={value} options={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} onChange={onChange} />;
 
 export function Pager({ page, more, onPage, back = "Back", next = "Next" }: { page: number; more: boolean; onPage: (page: number) => void; back?: string; next?: string }) {
   if (page === 0 && !more) return null;

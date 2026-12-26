@@ -55,7 +55,7 @@ export function settingsRoutes(env: Env, sheets: Sheets, account: Account | null
   router.get("/hooks", async (_req, res) => { res.json(await Promise.all((await Hook.find().sort({ createdAt: 1 }).lean()).map(hookRow))); });
   router.post("/hooks", async (req, res) => {
     const made = await Hook.create({ ...read(HookBody, req.body), secret: newSecret() });
-    await record(me(res), `Connected the app ${made.name}`, "/settings");
+    await record(me(res), `Connected the app ${made.name}`, "/triggers");
     res.status(201).json(await hookRow(made));
   });
   router.put("/hooks/:id", async (req, res) => {
@@ -65,7 +65,7 @@ export function settingsRoutes(env: Env, sheets: Sheets, account: Account | null
   });
   router.delete("/hooks/:id", async (req, res) => {
     const hook = await Hook.findByIdAndDelete(idOf(req));
-    if (hook) await record(me(res), `Disconnected the app ${hook.name}`, "/settings");
+    if (hook) await record(me(res), `Disconnected the app ${hook.name}`, "/triggers");
     res.json({});
   });
 
@@ -74,7 +74,7 @@ export function settingsRoutes(env: Env, sheets: Sheets, account: Account | null
     const { link, tab } = read(z.object({ link: z.string(), tab: z.string().trim().min(1, "write the tab's name") }), req.body);
     const id = sheetIdFrom(link);
     if (!id) throw new HttpError(400, "This is not a Google Sheet link.");
-    if (!sheets) throw new HttpError(409, "Google Sheets is not set up yet. See Connections.");
+    if (!sheets) throw new HttpError(409, "Google Sheets is not set up yet. Open Workspace, then Google Sheets.");
     try {
       res.json({ headers: (await sheets.client.headers(id, tab)).filter((h) => h.trim()) });
     } catch (e) {

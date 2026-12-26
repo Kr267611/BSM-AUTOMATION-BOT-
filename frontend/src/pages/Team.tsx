@@ -3,20 +3,18 @@ import { Pencil, Plus } from "lucide-react";
 import { AREAS, type Access, type Area, type Level } from "../../../shared/access.ts";
 import type { Person, Role } from "../../../shared/api.ts";
 import { api } from "../api.ts";
-import { Button, Dialog, ErrorNote, Field, IconButton, Initials, Loading, messageOf, phoneText, Tabs, useAction, useLoad } from "../ui.tsx";
+import { Button, Dialog, ErrorNote, Field, IconButton, Initials, Loading, messageOf, phoneText, useAction, useLoad } from "../ui.tsx";
 
 const ROLES: Record<Role, string> = {
   Admin: "Everything, including the team", MIS: "What the page Roles says", Sales: "What the page Roles says", CRM: "What the page Roles says",
 };
-const TABS: [string, string][] = [["/team", "People"], ["/team/roles", "Roles"]];
 
 export function TeamPage() {
   const { data, error, reload } = useLoad(useCallback(() => api<Person[]>("GET", "/team"), []));
   const [editing, setEditing] = useState<Person | "new" | null>(null);
   return (
     <div className="page">
-      <header className="page-head"><h1>Team</h1><Button look="main" onClick={() => setEditing("new")}><Plus size={17} /> Add person</Button></header>
-      <Tabs items={TABS} />
+      <header className="page-head"><h1>Team members</h1><Button look="main" onClick={() => setEditing("new")}><Plus size={17} /> Add person</Button></header>
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : (
         <div className="scroll">
@@ -85,8 +83,7 @@ export function RolesPage() {
   }
   return (
     <div className="page">
-      <h1>Team</h1>
-      <Tabs items={TABS} />
+      <h1>Roles</h1>
       {(error || failed) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       <p className="muted">An Admin may do everything. For the others, choose here. A change counts from the next page they open.</p>
       {!data ? !error && <Loading /> : (
