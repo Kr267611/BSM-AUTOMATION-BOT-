@@ -33,7 +33,7 @@ const data = {
   template: z.object({ templateId: z.string().regex(/^([a-f0-9]{24})?$/), to: short, values: z.record(z.string().max(80), text), fileId: z.string().regex(/^[a-f0-9]{24}$/).nullable() }),
   wait: z.object({ how: z.enum(["for", "until"]), amount: z.number(), unit, until: short, at: z.string().max(5) }),
   read: z.object({ link: short, tab: short, take: z.enum(["each", "first"]), columns: z.array(short).max(100), where: z.array(z.object({ id: key, column: short, op, a: short, b: short })).max(20), party: short }),
-  call: z.object({ method: z.enum(Object.keys(CALL_METHODS) as [CallMethod, ...CallMethod[]]), url: z.string().max(2000), headers: pairs, fields: pairs, keep: z.array(z.object({ id: key, field: short, saveAs: short })).max(50) }),
+  call: z.object({ method: z.enum(Object.keys(CALL_METHODS) as [CallMethod, ...CallMethod[]]), url: z.string().max(2000), headers: pairs, fields: pairs, connectionId: z.string().regex(/^([a-f0-9]{24})?$/).optional(), keep: z.array(z.object({ id: key, field: short, saveAs: short })).max(50) }),
 };
 const base = { id: key, no: z.number().int(), position: z.object({ x: z.number(), y: z.number() }) };
 

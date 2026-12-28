@@ -44,7 +44,7 @@ export function TemplatesPage() {
           </div>
         )}
       </header>
-      {data && !data.connected && <div className="note"><span>You can write templates now. Sending them to Meta for approval works once the WhatsApp Business account is connected.</span>{may("connections") && <Link to="/whatsapp">Connect the number</Link>}</div>}
+      {data && !data.connected && <div className="note"><span>You can write templates now. Sending them to Meta for approval works once the WhatsApp Business account is connected.</span>{may("connections") && <Link to="/connections">Connect the number</Link>}</div>}
       {(error || failed) && <ErrorNote retry={error ? reload : undefined}>{error ?? failed}</ErrorNote>}
       {!data ? !error && <Loading /> : data.items.length === 0 ? (
         <Empty title="No templates yet"><p>WhatsApp needs an approved template whenever you write first, or more than 24 hours after a party's last message.</p>{change && <Button look="main" onClick={() => go("/templates/new")}>Write the first template</Button>}</Empty>

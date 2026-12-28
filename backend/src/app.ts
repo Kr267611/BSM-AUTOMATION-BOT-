@@ -11,11 +11,12 @@ import { botRoutes } from "./routes/bots.ts";
 import { campaignRoutes } from "./routes/campaigns.ts";
 import { chatRoutes, messageFileRoutes, savedReplyRoutes } from "./routes/chats.ts";
 import { complaintRoutes } from "./routes/complaints.ts";
+import { connectionRoutes } from "./routes/connections.ts";
 import { contactRoutes } from "./routes/contacts.ts";
 import { uploadRoutes } from "./routes/files.ts";
 import { homeRoutes } from "./routes/home.ts";
 import { activityRoutes, costRoutes } from "./routes/reports.ts";
-import { settingsRoutes, type Sheets } from "./routes/settings.ts";
+import { settingsRoutes } from "./routes/settings.ts";
 import { teamRoutes } from "./routes/team.ts";
 import { templateRoutes } from "./routes/templates.ts";
 import { webhookRoutes } from "./routes/webhooks.ts";
@@ -24,7 +25,7 @@ import type { Deps } from "./services/conversation.ts";
 
 const WEB = path.resolve(import.meta.dirname, "../../frontend/dist");
 
-export function createApp({ env, deps, sheets }: { env: Env; deps: Deps; sheets: Sheets }) {
+export function createApp({ env, deps }: { env: Env; deps: Deps }) {
   const app = express();
   // One proxy in front (Render), so that the visitor's own address is used for the login limit.
   app.set("trust proxy", 1);
@@ -45,11 +46,12 @@ export function createApp({ env, deps, sheets }: { env: Env; deps: Deps; sheets:
   app.use("/api/complaints", complaintRoutes);
   app.use("/api/templates", templateRoutes(deps));
   app.use("/api/campaigns", campaignRoutes(deps));
+  app.use("/api/connections", connectionRoutes(env, deps));
   app.use("/api/costs", costRoutes);
   app.use("/api/activity", activityRoutes);
   app.use("/api/home", homeRoutes(deps));
   app.use("/api/team", teamRoutes);
-  app.use("/api/settings", settingsRoutes(env, sheets, deps.account));
+  app.use("/api/settings", settingsRoutes(env, deps));
   app.use("/api", () => { throw new HttpError(404, "Not found."); });
 
   if (existsSync(WEB)) {

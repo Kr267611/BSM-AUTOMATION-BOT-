@@ -15,8 +15,10 @@ import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
 import { contactData, tell } from "./hooks.ts";
 import { sendText } from "./outbox.ts";
-import type { SheetsClient } from "./sheets.ts";
+import type { Lock } from "./lock.ts";
+import type { googleAccount, SheetsClient } from "./sheets.ts";
 
+/** Connections can change while the server runs, so read them from here each time. */
 export interface Deps {
   sender: Sender;
   /** Null when no WhatsApp connection is set up. */
@@ -26,6 +28,14 @@ export interface Deps {
   now: () => Date;
   /** Google Sheets, or nothing while it is not connected. */
   sheets?: SheetsClient | null;
+  /** Whom a sheet must be shared with. */
+  sheetsEmail?: string | null;
+  /** What Meta signs its calls with. */
+  appSecret?: string;
+  /** Null while the server has no CONNECTIONS_KEY. */
+  lock?: Lock | null;
+  /** Opens a Google key file. Only the tests put something else here. */
+  google?: typeof googleAccount;
   /** Calls another program. Only the tests put something else here. */
   callOut?: (call: CallRequest) => Promise<Answer>;
   /** Our number's ID at Meta. Calls about other numbers on the account are skipped. */

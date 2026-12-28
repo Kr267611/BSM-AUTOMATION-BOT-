@@ -1,12 +1,23 @@
+import { useState } from "react";
 import { Plus, X } from "lucide-react";
+import type { ConnectionName } from "../../../shared/connection.ts";
 import { CALL_METHODS, type BoxData, type CallMethod } from "../../../shared/flow.ts";
+import { api } from "../api.ts";
+import { ConnectionDialog } from "../ConnectionDialog.tsx";
+import { useMay } from "../session.ts";
 import { Button, Field, IconButton } from "../ui.tsx";
 import type { Props } from "./BoxForm.tsx";
 import { newId } from "./canvas.ts";
 import { PairList } from "./lists.tsx";
 import { TextWithWords } from "./TextWithWords.tsx";
 
-export function CallForm({ data, set, words }: Props<"call">) {
+export const loadConnections = () => api<ConnectionName[]>("GET", "/workflows/connections");
+
+export function CallForm({ data, set, words, connections, onConnections }: Props<"call">) {
+  const mayAdd = useMay()("connections", "change");
+  const [adding, setAdding] = useState(false);
+  const chosen = connections.find((c) => c.id === data.connectionId);
+  const choose = (id: string, all = connections) => set({ connectionId: id, ...(id && !data.url.trim() ? { url: `${all.find((c) => c.id === id)?.site ?? ""}/` } : {}) });
   const get = data.method === "GET";
   const keep = (id: string, part: Partial<BoxData["call"]["keep"][number]>) => set({ keep: data.keep.map((k) => (k.id === id ? { ...k, ...part } : k)) });
   return (
@@ -14,12 +25,23 @@ export function CallForm({ data, set, words }: Props<"call">) {
       <Field label="What to do" hint={get ? "If it does not work, it is tried up to 5 times." : "It is not tried again by itself, so that nothing is done twice."}>
         {(id) => <select id={id} value={data.method} onChange={(e) => set({ method: e.target.value as CallMethod })}>{Object.entries(CALL_METHODS).map(([method, name]) => <option key={method} value={method}>{name} ({method})</option>)}</select>}
       </Field>
+      <Field label="Connection" hint={chosen ? `Its key goes along, to ${chosen.site} only.` : "Choose the account whose key goes along."}>
+        {(id) => (
+          <select id={id} value={data.connectionId ?? ""} onChange={(e) => (e.target.value === "add" ? setAdding(true) : choose(e.target.value))}>
+            <option value="">No key needed</option>
+            {data.connectionId && !chosen && <option value={data.connectionId}>One that was deleted</option>}
+            {connections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {mayAdd && <option value="add">Add connection…</option>}
+          </select>
+        )}
+      </Field>
+      {adding && <ConnectionDialog connection={null} only="key" onClose={() => setAdding(false)} onSaved={async (id) => { const all = await loadConnections(); onConnections(all); choose(id, all); setAdding(false); }} />}
       <TextWithWords label="Address" hint="From the other program's guide. It starts with https://" value={data.url} onChange={(url) => set({ url })} words={words} />
       {!get && <PairList legend="Send (as JSON)" name="Field" placeholder="Name of the field" one="field" items={data.fields} words={words} onChange={(fields) => set({ fields })} />}
       <details className="lines" open={data.headers.length > 0}>
-        <summary>Key and other headers</summary>
-        <p className="hint">Many programs want a key, for example under the name Authorization. Only people who may change workflows see it.</p>
-        <PairList legend="Headers" name="Header" placeholder="Authorization" one="header" items={data.headers} words={words} onChange={(headers) => set({ headers })} />
+        <summary>Other headers</summary>
+        <p className="hint">For what the program's guide asks for besides the key. A key is safer in a connection: here, everyone who may change workflows can read it.</p>
+        <PairList legend="Headers" name="Header" placeholder="Accept-Language" one="header" items={data.headers} words={words} onChange={(headers) => set({ headers })} />
       </details>
       <fieldset>
         <legend>Keep from the answer</legend>

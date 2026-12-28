@@ -14,7 +14,7 @@ export const AREAS: Record<Area, { name: string; about: string; levels: Level[] 
   bots: { name: "Chatbots", about: "Change can switch bots on and off", levels: ["no", "see", "change"] },
   workflows: { name: "Automations", about: "Change can switch workflows on and off", levels: ["no", "see", "change"] },
   costs: { name: "Billing", about: "Change can set the rates", levels: ["no", "see", "change"] },
-  connections: { name: "Connections", about: "WhatsApp number, Google Sheets and triggers", levels: ["no", "see", "change"] },
+  connections: { name: "Connections", about: "WhatsApp, Google Sheets, keys of other programs, triggers", levels: ["no", "see", "change"] },
   activity: { name: "Activity", about: "Who did what", levels: ["no", "see"] },
 };
 

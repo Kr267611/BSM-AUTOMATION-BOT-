@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { Home, Overview } from "../../../shared/api.ts";
 import { normalise } from "../../../shared/words.ts";
 import { idOf, me, mayHere, read, seesAll } from "../http.ts";
-import { Alert, Bot, Campaign, Complaint, Contact, Message, SheetRow } from "../models.ts";
+import { Alert, Bot, Campaign, Complaint, Connection, Contact, Message, SheetRow } from "../models.ts";
 import { rowsOfWords } from "../services/bots.ts";
 import { countsOf } from "../services/campaigns.ts";
 import type { Deps } from "../services/conversation.ts";
@@ -43,8 +43,8 @@ export function homeRoutes(deps: Deps) {
 
     let system: Home["system"] = null;
     if (mayHere(res, "connections")) {
-      const [liveBots, stuckRows, example] = await Promise.all([Bot.countDocuments({ active: true }), SheetRow.countDocuments(STUCK), SheetRow.findOne(STUCK).sort({ at: -1 })]);
-      system = { liveBots, sendingReady: deps.sender.ready, stuckRows, stuckReason: example?.error ?? null };
+      const [liveBots, stuckRows, example, broken] = await Promise.all([Bot.countDocuments({ active: true }), SheetRow.countDocuments(STUCK), SheetRow.findOne(STUCK).sort({ at: -1 }), Connection.find({ state: "failed" }).sort({ name: 1 }).lean()]);
+      system = { liveBots, sendingReady: deps.sender.ready, stuckRows, stuckReason: example?.error ?? null, broken: broken.map((c) => ({ name: c.name, error: c.error ?? "" })) };
     }
     const home: Home = {
       today: { received, sent, failed },

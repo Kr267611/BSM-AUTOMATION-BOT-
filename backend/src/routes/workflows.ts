@@ -4,6 +4,7 @@ import { flowOf } from "../flowSchema.ts";
 import { HttpError, idOf, me, mayHere, read, requireAccess } from "../http.ts";
 import { WorkflowRun, type WorkflowDoc } from "../models.ts";
 import { record } from "../services/activity.ts";
+import { connectionNames } from "../services/connections.ts";
 import type { Deps } from "../services/conversation.ts";
 import { Period } from "../services/days.ts";
 import { newSecret } from "../services/hooks.ts";
@@ -31,6 +32,8 @@ export function workflowRoutes(deps: Deps) {
   const full = (req: Request, res: Response, w: WorkflowDoc) => workflowFull(w, mayHere(res, "workflows", "change") ? deps.siteUrl || `${req.protocol}://${req.host}` : null);
 
   router.get("/", async (_req, res) => { res.json(await workflowRows()); });
+  /** Only names and sites, for whoever draws workflows without the right to see connections. */
+  router.get("/connections", async (_req, res) => { res.json(await connectionNames()); });
   router.get("/analytics", async (req, res) => { res.json(await workflowStats(read(Period, req.query).days)); });
 
   router.post("/", async (req, res) => {

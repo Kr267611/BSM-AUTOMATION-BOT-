@@ -1,6 +1,7 @@
 import mongoose, { Schema, type HydratedDocument, type InferSchemaType, type Types } from "mongoose";
 import type { Access } from "../../shared/access.ts";
 import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent, type Rates, type ReceiverStatus, type Role, type RunStatus, type RunStep, type Sample } from "../../shared/api.ts";
+import type { ConnectionKind, ConnectionState } from "../../shared/connection.ts";
 import type { FieldKind, Filter } from "../../shared/contacts.ts";
 import { ENGAGEMENT, type Flow, type TriggerOn } from "../../shared/flow.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "../../shared/template.ts";
@@ -307,6 +308,15 @@ export const Setting = mongoose.model<SettingFields>("Setting", settingSchema);
 const activitySchema = new Schema({ userId: { type: id, ref: "User", default: null }, who: { type: String, required: true }, text: { type: String, required: true }, path: { type: String, default: null }, at: { type: Date, default: Date.now } });
 activitySchema.index({ at: -1 }, { expireAfterSeconds: 2 * 365 * 24 * 3600 });
 export const Activity = mongoose.model("Activity", activitySchema);
+
+/** An account in another program. `locked`: its keys, which only the server's CONNECTIONS_KEY opens. */
+export interface ConnectionFields { kind: ConnectionKind; name: string; details: Record<string, string>; locked: string; state: ConnectionState; error: string | null; testedAt: Date | null }
+const connectionSchema = new Schema<ConnectionFields>({
+  kind: { type: String, required: true }, name: { type: String, required: true, trim: true }, details: { type: Schema.Types.Mixed, default: {} }, locked: { type: String, required: true },
+  state: { type: String, enum: ["working", "failed", "untested"], default: "untested" }, error: { type: String, default: null }, testedAt: { type: Date, default: null },
+}, { timestamps: true, minimize: false });
+export const Connection = mongoose.model<ConnectionFields>("Connection", connectionSchema);
+export type ConnectionDoc = HydratedDocument<ConnectionFields>;
 
 /** Another app that wants to hear about changes here. */
 export interface HookFields { name: string; url: string; secret: string; events: HookEvent[]; active: boolean }

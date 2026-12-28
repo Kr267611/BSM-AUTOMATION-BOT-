@@ -1,6 +1,7 @@
 import { useCallback, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { ContactSetup, PersonName, TemplateRow } from "../../../shared/api.ts";
+import type { ConnectionName } from "../../../shared/connection.ts";
 import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, isStart, kindOf, knownWords, LIMITS, needsValue, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
 import { Button, Field, IconButton, useLoad } from "../ui.tsx";
@@ -14,7 +15,7 @@ import { WaitForm } from "./TimeForms.tsx";
 import { DateForm, TemplateForm, TriggerForm } from "./WorkflowForms.tsx";
 
 /** What the forms need from outside the drawing. `address`: where a workflow is called; null for people who may not change it. */
-export type FormTools = { people: PersonName[]; templates: TemplateRow[]; id: string; address: string | null; onAddress: (address: string | null) => void };
+export type FormTools = { people: PersonName[]; templates: TemplateRow[]; id: string; address: string | null; onAddress: (address: string | null) => void; connections: ConnectionName[]; onConnections: (all: ConnectionName[]) => void };
 export type Props<T extends BoxType> = { data: BoxData[T]; set: (change: Partial<BoxData[T]>) => void; flow: Flow; words: string[]; box: Box } & FormTools;
 
 export function BoxForm({ box, flow, problems, tools, onChange, onConnect, onShow }: {

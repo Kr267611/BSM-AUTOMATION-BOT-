@@ -20,7 +20,7 @@ export async function findTemplate(id: string): Promise<TemplateDoc> {
 }
 
 export function connected(account: Account | null | undefined): Account {
-  if (!account?.hasTemplates) throw new HttpError(409, "Templates need the WhatsApp Business account. Open Channels, then WhatsApp number.");
+  if (!account?.hasTemplates) throw new HttpError(409, "Templates need the WhatsApp Business account. Open Automations, then Connections.");
   return account;
 }
 

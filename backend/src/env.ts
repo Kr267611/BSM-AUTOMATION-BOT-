@@ -25,6 +25,8 @@ const Env = z.object({
   // Render makes secrets with / + and =, which do not belong in a web address.
   COMBOT_WEBHOOK_SECRET: z.string().transform((s) => s.replace(/[^\w-]/g, "")).refine((s) => !s || s.length >= 24, "use at least 24 characters").default(""),
   GOOGLE_SERVICE_ACCOUNT_JSON: text,
+  /** Locks the keys that people enter under Connections. */
+  CONNECTIONS_KEY: z.string().trim().refine((s) => !s || s.length >= 24, "use at least 24 characters").default(""),
 });
 export type Env = z.infer<typeof Env>;
 

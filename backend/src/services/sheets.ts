@@ -1,4 +1,5 @@
 /** Google Sheet rows wait in the database and are written from there, so a Google outage never holds up a reply. */
+import { createPrivateKey } from "node:crypto";
 import { JWT } from "google-auth-library";
 import { normalise } from "../../../shared/words.ts";
 import { SheetRow } from "../models.ts";
@@ -103,11 +104,21 @@ function readable(e: unknown, tab: string): string {
   return reason;
 }
 
-/** From the service account's JSON key. `email` is the address a sheet must be shared with. */
-export function googleAccount(json: string): { email: string; client: SheetsClient } {
+/** From the service account's JSON key. `email` is the address a sheet must be shared with. `check` throws a reason when Google does not take the key. */
+export function googleAccount(json: string): { email: string; client: SheetsClient; check: () => Promise<void> } {
   let key: { client_email?: string; private_key?: string };
-  try { key = JSON.parse(json); } catch { throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON"); }
-  if (!key.client_email || !key.private_key) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON has no client_email or private_key");
+  try { key = JSON.parse(json); } catch { throw new Error(NOT_A_KEY); }
+  if (!key?.client_email || !key.private_key) throw new Error(NOT_A_KEY);
+  try { createPrivateKey(key.private_key); } catch { throw new Error("The private_key in this file is damaged. Download a new key file from Google Cloud"); }
   const auth = new JWT({ email: key.client_email, key: key.private_key, scopes: ["https://www.googleapis.com/auth/spreadsheets"] });
-  return { email: key.client_email, client: googleSheets(auth) };
+  return {
+    email: key.client_email, client: googleSheets(auth),
+    async check() {
+      // Google can only say that this sheet is not there once it has taken the key.
+      try { await auth.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${"0".repeat(44)}?fields=spreadsheetId`, timeout: 15_000 }); } catch (e) {
+        if ((e as { response?: { status?: number } }).response?.status !== 404) throw new Error(`Google said: ${readable(e, "")}`);
+      }
+    },
+  };
 }
+const NOT_A_KEY = "This is not the key file of a Google service account: a JSON file with client_email and private_key";

@@ -15,9 +15,12 @@ export interface Sender {
   send(to: Recipient, content: Content): Promise<{ id: string }>;
 }
 
+export const NO_WHATSAPP = "WhatsApp is not connected yet. Open Automations, then Connections";
+
 export const noSender: Sender = {
   ready: false,
-  send: async () => { throw new Error("Sending is not set up: add the Meta connection in the server settings"); },
+  // Meta's number for "no access": it stops a whole campaign, not just one message.
+  send: async () => { throw new MetaError(NO_WHATSAPP, 0); },
 };
 
 export function metaSender(config: MetaConfig): Sender {

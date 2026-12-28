@@ -38,8 +38,8 @@ export interface Ports {
   readSheet(spreadsheetId: string, tab: string, take: "each" | "first"): Promise<string[][]>;
   /** Starts a run at the box `next` for each row. A test returns the row to go on with here. */
   eachRow(rows: PartyRow[], next: string | null): Promise<PartyRow | null>;
-  /** `text` is null when a test left the call out. */
-  call(request: { method: string; url: string; headers: Record<string, string>; body: string | null }): Promise<{ error: string | null; text: string | null }>;
+  /** `connectionId`: whose key goes with it. `text` is null when a test left the call out. */
+  call(request: { method: string; url: string; headers: Record<string, string>; body: string | null }, connectionId?: string): Promise<{ error: string | null; text: string | null }>;
   /** For a workflow's record: which box comes next, and what a box did. */
   log?: { at(box: Box, vars: Record<string, string>): Promise<void>; did(text: string): void };
 }
@@ -219,9 +219,9 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
         break;
       }
       case "call": {
-        const { method, url, headers, fields, keep } = box.data;
+        const { method, url, headers, fields, keep, connectionId } = box.data;
         const filled = (pairs: typeof fields) => Object.fromEntries(pairs.map((p) => [p.name.trim(), fill(p.value, vars, ports)]));
-        const { error, text } = await ports.call({ method, url: fill(url.trim(), vars, ports, encodeURIComponent), headers: filled(headers), body: method === "GET" ? null : JSON.stringify(filled(fields)) });
+        const { error, text } = await ports.call({ method, url: fill(url.trim(), vars, ports, encodeURIComponent), headers: filled(headers), body: method === "GET" ? null : JSON.stringify(filled(fields)) }, connectionId);
         if (error) {
           output = "failed";
           if (!target(flow, box.id, output)) throw new Error(error);

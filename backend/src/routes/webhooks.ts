@@ -31,7 +31,7 @@ export function webhookRoutes(env: Env, deps: Deps) {
 
   router.post("/meta", async (req, res) => {
     const body = bytes(req.body);
-    if (!verifySignature(env.META_APP_SECRET, body, req.get("x-hub-signature-256"))) { res.sendStatus(401); return; }
+    if (!verifySignature(deps.appSecret ?? "", body, req.get("x-hub-signature-256"))) { res.sendStatus(401); return; }
     await accept("meta", parse(body), res);
   });
 

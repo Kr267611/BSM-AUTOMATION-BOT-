@@ -13,6 +13,7 @@ import type { Deps } from "../services/conversation.ts";
 import { fileOfMessage, kindOf, readFile } from "../services/files.ts";
 import { sendOut, sendText } from "../services/outbox.ts";
 import { valuesFor } from "../services/templates.ts";
+import { NO_WHATSAPP } from "../whatsapp/sender.ts";
 import { contactRow, pageOf, personOrNull, search, visibleContact, visibleTo } from "./contacts.ts";
 import { sendFile } from "./files.ts";
 
@@ -59,7 +60,7 @@ export function chatRoutes(deps: Deps) {
       z.object({ templateId: Id, values: SlotValues, headerFileId: Id.nullable().default(null) }),
     ]), req.body);
     const contact = await visibleContact(idOf(req), res);
-    if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. Open Channels, then WhatsApp number.");
+    if (!deps.sender.ready) throw new HttpError(409, `${NO_WHATSAPP}.`);
     if (!("templateId" in body) && !windowOpen(contact, deps.now())) throw new HttpError(409, "The party last wrote more than 24 hours ago. WhatsApp allows only a template now.");
     const by = { userId: me(res)._id };
 

@@ -217,7 +217,7 @@ test("without a WhatsApp connection the reply is kept as failed, with the reason
   await handleMessage(tap("Call owner"), { now: () => new Date(), sender: noSender });
   const out = await Message.findOne({ direction: "out" });
   assert.equal(out!.status, "failed");
-  assert.match(out!.error!, /not set up/);
+  assert.match(out!.error!, /not connected yet/);
   assert.equal(await SheetRow.countDocuments(), 1);
 });
 

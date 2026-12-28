@@ -16,7 +16,7 @@ const partsFor = (me: Me, may: ReturnType<typeof useMay>): Part[] => [
     ["/campaigns", "Bulk campaigns", may("campaigns")], ["/replies", "Saved replies", may("templates")], ["/complaints", "Complaints", may("complaints")], ["/triggers", "Triggers", may("connections", "change")],
   ] },
   { name: "Chatbots", icon: Bot, pages: [["/bots", "Chatbots", may("bots")], ["/bots/analytics", "Analytics", may("bots")]] },
-  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
+  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/connections", "Connections", may("connections")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
   { name: "Workspace", icon: Settings2, pages: [["/team", "Team members", me.role === "Admin"], ["/team/roles", "Roles", me.role === "Admin"], ["/google", "Google Sheets", may("connections")], ["/activity", "Activity log", may("activity")]] },
 ];
 

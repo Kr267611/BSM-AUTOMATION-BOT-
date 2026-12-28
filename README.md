@@ -26,6 +26,8 @@ The menu has six parts, and each page shows its path at the top.
     when something happens here, such as a closed complaint
   - They check values, work out dates, send approved templates, add sheet rows and alert the team
   - They read a Google Sheet and run once for each row that fits, wait for some days or until a date, and call other programs
+  - *Connections*: accounts in other programs, added once and then chosen in a box. WhatsApp, Google Sheets, and any program that
+    takes a key. Each is tested when it is added, and its key is locked away: nobody can read it in the app again
   - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days after it ends, and can go on with a
     failed one where it stopped. *Analytics* counts runs and the messages that were delivered and read
 - **Workspace**: the team, what each role may see or change, Google Sheets, and who did what
@@ -58,7 +60,8 @@ Open http://localhost:5173 and log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 `render.yaml` describes the service for [Render](https://render.com): New, then Blueprint, then this repository. Render asks
 for the values; `backend/.env.example` explains each. Only `MONGO_URI`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` are
-needed at first; the rest can stay empty until WhatsApp and Google are connected. Any host that runs Node works too:
+needed; WhatsApp and Google are connected in the app. Any host that runs Node works too, with a `CONNECTIONS_KEY` of at
+least 24 random characters:
 
 ```bash
 npm ci --include=dev && npm run build && npm start
@@ -66,8 +69,9 @@ npm ci --include=dev && npm run build && npm start
 
 Run **one** copy of the server. It keeps the messages of each chat in order, which two copies cannot do together.
 
-After the first login, open **Channels**, then **WhatsApp number**. It shows the addresses to enter in the Meta app or in
-com.bot. **Workspace**, then **Google Sheets** shows the email to share sheets with.
+After the first login, open **Automations**, then **Connections**, and add WhatsApp and Google Sheets. **Channels**, then
+**WhatsApp number** then shows the addresses to enter in the Meta app or in com.bot, and **Workspace**, then **Google Sheets**
+shows the email to share sheets with.
 
 ## Keep in mind
 
@@ -75,6 +79,8 @@ com.bot. **Workspace**, then **Google Sheets** shows the email to share sheets w
   parties get two replies.
 - WhatsApp allows free text only within 24 hours of the party's last message. Bots answer inside that time by nature.
 - Whoever has the address of a workflow can start it. If it gets into the wrong hands, make a new one in its Start box.
+- `CONNECTIONS_KEY` locks the keys under Connections. If it changes or gets lost, they have to be entered again. The key of a
+  program goes to that program's site only.
 - Workflows that start at set times or wait need a server that runs at that time. A start that is more than 2 hours late is left
   out, and Run history says so.
 - A free server that sleeps can miss what others send to it. Use one that is always on before real parties depend on it.

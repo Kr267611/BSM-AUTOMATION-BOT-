@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { RefreshCw } from "lucide-react";
+import { Link } from "react-router-dom";
 import type { Settings, WebhookCall } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { silk } from "../cloth.tsx";
@@ -17,9 +18,10 @@ export function WhatsAppPage() {
   if (!data) return <Loading />;
   const { meta, combot } = data;
   const n = meta.number;
+  const ready = meta.sends && meta.receives && !!meta.verifyToken;
   return (
     <div className="page">
-      <header className="page-head"><h1>WhatsApp number</h1>{meta.missing.length === 0 && <Button onClick={reload}><RefreshCw size={16} aria-hidden /> Check again</Button>}</header>
+      <header className="page-head"><h1>WhatsApp number</h1>{meta.sends && <Button onClick={reload}><RefreshCw size={16} aria-hidden /> Check again</Button>}</header>
       {meta.numberError && <ErrorNote retry={reload}>WhatsApp said: {meta.numberError}</ErrorNote>}
       {n ? (
         <dl className="tiles">
@@ -27,9 +29,10 @@ export function WhatsAppPage() {
             .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
       ) : !meta.numberError && <div className="note"><span>No number is connected yet. Follow the steps below; its state and quality then show up here.</span></div>}
-      <Service name="Connection to Meta" about="Receives what parties write and sends your replies." on={meta.missing.length === 0} colour={silk(1)}>
+      <Service name="Connection to Meta" about="Receives what parties write and sends your replies." on={ready} colour={silk(1)}>
         <ol className="steps">
-          {meta.missing.length > 0 && <li>Add these to the server's settings, then restart it: {meta.missing.map((m, i) => <span key={m}>{i > 0 && ", "}<code>{m}</code></span>)}.</li>}
+          {!(meta.sends && meta.receives) && <li>{meta.sends ? "Add the app secret" : "Add your WhatsApp account"} under <Link to="/connections">Connections</Link>.</li>}
+          {!meta.verifyToken && <li>Set <code>META_VERIFY_TOKEN</code> in the server's settings to any text, then restart it.</li>}
           <li>In the Meta app, open WhatsApp, then Configuration. Use this as the callback URL:<CopyText text={meta.webhookUrl} label="Meta callback URL" /></li>
           {meta.verifyToken && <li>Use this as the verify token:<CopyText text={meta.verifyToken} label="Meta verify token" /></li>}
           <li>Subscribe to "messages".</li>

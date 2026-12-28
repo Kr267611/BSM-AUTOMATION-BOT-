@@ -1,9 +1,11 @@
 /** Workflows: something happens, and then boxes run one after the other. */
 import type { WorkflowFull, WorkflowRow } from "../../../shared/api.ts";
+import type { ConnectionName } from "../../../shared/connection.ts";
 import { newBoxData, validateFlow, type BoxData, type Flow, type TemplateInfo } from "../../../shared/flow.ts";
 import { nextTime } from "../../../shared/schedule.ts";
 import { HttpError } from "../http.ts";
 import { Template, Workflow, WorkflowRun, type UserDoc, type WorkflowDoc, type WorkflowRunFields } from "../models.ts";
+import { connectionNames } from "./connections.ts";
 import { newSecret } from "./hooks.ts";
 import { templateRow } from "./templates.ts";
 
@@ -12,12 +14,12 @@ export function nextStart(flow: Flow, after: Date): Date | null {
   const { on, when } = triggerOf(flow);
   return on === "time" && when ? nextTime(when, after) : null;
 }
-const errorsIn = (flow: Flow, templates: TemplateInfo[]) => validateFlow(flow, templates).filter((p) => p.level === "error");
+const errorsIn = (flow: Flow, templates: TemplateInfo[], connections: ConnectionName[]) => validateFlow(flow, templates, connections).filter((p) => p.level === "error");
 const allTemplates = async (): Promise<TemplateInfo[]> => (await Template.find()).map(templateRow);
 
 export async function workflowRows(): Promise<WorkflowRow[]> {
-  const [workflows, templates, last] = await Promise.all([
-    Workflow.find().sort({ updatedAt: -1 }), allTemplates(),
+  const [workflows, templates, connections, last] = await Promise.all([
+    Workflow.find().sort({ updatedAt: -1 }), allTemplates(), connectionNames(),
     WorkflowRun.aggregate<{ _id: unknown; run: WorkflowRunFields }>([{ $sort: { workflowId: 1, at: -1 } }, { $group: { _id: "$workflowId", run: { $first: { at: "$at", status: "$status", error: "$error" } } } }]),
   ]);
   const lastOf = new Map(last.map((l) => [String(l._id), l.run]));
@@ -27,7 +29,7 @@ export async function workflowRows(): Promise<WorkflowRow[]> {
     return {
       id: String(w._id), name: w.name, active: w.active, on: w.on, uses: [...new Set(w.flow.boxes.map((b) => b.type))].filter((t) => t !== "trigger"),
       branches: Math.max(1, ...w.flow.boxes.map((b) => (b.type === "check" ? b.data.rules.length : 1))), templates: templates.filter((t) => sent.has(t.id)).map((t) => t.name),
-      errors: errorsIn(w.flow, templates).length, updatedAt: w.updatedAt.toISOString(), lastRun: run ? { at: run.at.toISOString(), status: run.status, error: run.error } : null,
+      errors: errorsIn(w.flow, templates, connections).length, updatedAt: w.updatedAt.toISOString(), lastRun: run ? { at: run.at.toISOString(), status: run.status, error: run.error } : null,
       when: (w.on === "time" && triggerOf(w.flow).when) || null, nextAt: w.nextAt?.toISOString() ?? null,
     };
   });
@@ -73,6 +75,6 @@ export async function switchWorkflow(id: string, active: boolean): Promise<Workf
 }
 
 async function assertCanBeLive(flow: Flow) {
-  const problems = errorsIn(flow, await allTemplates());
+  const problems = errorsIn(flow, await allTemplates(), await connectionNames());
   if (problems.length) throw new HttpError(422, `Fix ${problems.length === 1 ? "one problem" : `${problems.length} problems`} before this workflow can be on.`, { problems });
 }

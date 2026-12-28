@@ -8,9 +8,9 @@ import { fill, NOT_IN_WORKFLOWS, runWorkflow, type Ports } from "../engine/run.t
 import { Contact, SheetRow, Template, Workflow, WorkflowRun, type ContactDoc, type WorkflowRunDoc } from "../models.ts";
 import { whatNext } from "../whatsapp/graph.ts";
 import { alertTeam } from "./alerts.ts";
-import { callOut, tryCall } from "./callOut.ts";
 import { headerFor, sendTemplate } from "./campaigns.ts";
 import { nextNumber } from "./complaints.ts";
+import { callAs } from "./connections.ts";
 import { fieldsOf, findOrCreateContact, setField } from "./contacts.ts";
 import type { Deps } from "./conversation.ts";
 import { contactData, tell } from "./hooks.ts";
@@ -26,7 +26,7 @@ const AT_ONCE = 10;
 
 /** The other side may work again in a little while. */
 class TryLater extends Error {}
-export const NO_SHEETS = "Google Sheets is not connected yet. Open Workspace, then Google Sheets";
+export const NO_SHEETS = "Google Sheets is not connected yet. Open Automations, then Connections";
 
 export async function runWorkflows(deps: Deps, stop: () => boolean = () => false) {
   const lost = new Date(deps.now().getTime() - LOST_MS);
@@ -165,8 +165,8 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
       }
       return null;
     },
-    async call(request) {
-      const { text, error, later } = await tryCall(request, deps.callOut ?? callOut);
+    async call(request, connectionId) {
+      const { text, error, later } = await callAs(connectionId, request, deps);
       // Only a call that changes nothing is made again by itself.
       if (error && later && !last && request.method === "GET") throw new TryLater(error);
       return { text, error };
@@ -181,12 +181,13 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
   };
 }
 
-/** WhatsApp keeps an uploaded file for 30 days, so many runs can share one upload. */
+/** WhatsApp keeps an uploaded file for 30 days and for one number, so many runs can share one upload. */
 const uploads = new Map<string, { waId: string; until: number }>();
 async function headerOnce(fileId: string, deps: Deps) {
-  const known = uploads.get(fileId);
+  const key = `${deps.phoneNumberId} ${fileId}`;
+  const known = uploads.get(key);
   const now = deps.now().getTime();
   const header = await headerFor(new Types.ObjectId(fileId), known && known.until > now ? known.waId : null, deps);
-  uploads.set(fileId, known && known.waId === header.waId ? known : { waId: header.waId, until: now + 20 * 24 * 3600_000 });
+  uploads.set(key, known && known.waId === header.waId ? known : { waId: header.waId, until: now + 20 * 24 * 3600_000 });
   return header;
 }

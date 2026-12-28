@@ -5,10 +5,10 @@ import { startJobs } from "./jobs.ts";
 import { WorkflowRun } from "./models.ts";
 import { seed } from "./seed.ts";
 import { siteUrl } from "./routes/settings.ts";
+import { useConnections } from "./services/connections.ts";
 import type { Deps } from "./services/conversation.ts";
-import { googleAccount } from "./services/sheets.ts";
-import { metaAccount } from "./whatsapp/account.ts";
-import { metaSender, noSender } from "./whatsapp/sender.ts";
+import { lockWith } from "./services/lock.ts";
+import { noSender } from "./whatsapp/sender.ts";
 
 const env = readEnv();
 await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB });
@@ -17,21 +17,11 @@ await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init(
 await WorkflowRun.syncIndexes();
 await seed(env);
 
-const meta = env.META_ACCESS_TOKEN && env.META_PHONE_NUMBER_ID
-  ? { token: env.META_ACCESS_TOKEN, phoneNumberId: env.META_PHONE_NUMBER_ID, version: env.META_API_VERSION, baseUrl: env.META_BASE_URL }
-  : null;
-const sheets = env.GOOGLE_SERVICE_ACCOUNT_JSON ? googleAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
-const deps: Deps = {
-  now: () => new Date(),
-  phoneNumberId: env.META_PHONE_NUMBER_ID || undefined,
-  siteUrl: siteUrl(env),
-  sender: meta ? metaSender(meta) : noSender,
-  account: meta && metaAccount({ ...meta, businessId: env.META_BUSINESS_ACCOUNT_ID }),
-  sheets: sheets?.client,
-};
+const deps: Deps = { now: () => new Date(), siteUrl: siteUrl(env), sender: noSender, lock: lockWith(env.CONNECTIONS_KEY) };
+await useConnections(env, deps);
 
-const stopJobs = startJobs(deps, sheets);
-const server = createApp({ env, deps, sheets }).listen(env.PORT, () => console.log(`Listening on port ${env.PORT}`));
+const stopJobs = startJobs(env, deps);
+const server = createApp({ env, deps }).listen(env.PORT, () => console.log(`Listening on port ${env.PORT}`));
 
 process.on("SIGTERM", () => {
   // A campaign finishes the batch it is sending, so that no message is left in doubt.

@@ -57,7 +57,7 @@ test("Meta's reason is passed on, without the token", async () => {
 
 test("with no connection set up, sending says so", async () => {
   assert.equal(noSender.ready, false);
-  await assert.rejects(noSender.send(to, { text: "Hi" }), /not set up/);
+  await assert.rejects(noSender.send(to, { text: "Hi" }), /not connected yet/);
 });
 
 test("a template and files go out in WhatsApp's form", async () => {

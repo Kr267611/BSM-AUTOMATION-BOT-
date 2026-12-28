@@ -1,5 +1,6 @@
 /** The drawing of a bot or a workflow: its boxes, its lines, and the checks it must pass before it can go live. Used by the server and the web app. */
 import { HOOK_EVENTS, type HookEvent } from "./api.ts";
+import { siteOf, type ConnectionName } from "./connection.ts";
 import { CLOCK, type Schedule } from "./schedule.ts";
 import { MEDIA_HEADERS, slotsOf, type TemplateContent, type TemplateStatus } from "./template.ts";
 import { columnWords, normalise } from "./words.ts";
@@ -46,8 +47,8 @@ export interface BoxData {
   wait: { how: "for" | "until"; amount: number; unit: TimeUnit; until: string; at: string };
   /** Reads a tab. "each" starts a run for every row that fits; "first" goes on with one row. `party`: the text that holds the number of a row's party. */
   read: { link: string; tab: string; take: "each" | "first"; columns: string[]; where: Condition[]; party: string };
-  /** Calls another program. `fields`: what is sent. `keep`: what to take out of the answer. */
-  call: { method: CallMethod; url: string; headers: Pair[]; fields: Pair[]; keep: { id: string; field: string; saveAs: string }[] };
+  /** Calls another program. `connectionId`: whose key goes with it; empty or absent for none. `fields`: what is sent. `keep`: what to take out of the answer. */
+  call: { method: CallMethod; url: string; connectionId?: string; headers: Pair[]; fields: Pair[]; keep: { id: string; field: string; saveAs: string }[] };
 }
 export type Condition = { id: string; column: string; op: RuleOp; a: string; b: string };
 export type Pair = { id: string; name: string; value: string };
@@ -201,7 +202,7 @@ export function boxTitle(box: Box): string {
 }
 
 /** What is wrong with a drawing. An error stops it from going live; a warning does not. `templates`: those that a workflow can send. */
-export function validateFlow(flow: Flow, templates: TemplateInfo[] = []): Problem[] {
+export function validateFlow(flow: Flow, templates: TemplateInfo[] = [], connections: ConnectionName[] = []): Problem[] {
   const problems: Problem[] = [];
   const kind = kindOf(flow);
   const starts = flow.boxes.filter(isStart);
@@ -209,7 +210,7 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = []): Proble
 
   for (const box of flow.boxes) {
     if (!isStart(box) && !BOXES_FOR[kind].includes(box.type)) problems.push({ boxId: box.id, level: "error", text: `This box does not work in a ${kind}. Remove it.` });
-    else for (const text of boxErrors(box, flow, templates)) problems.push({ boxId: box.id, level: "error", text });
+    else for (const text of boxErrors(box, flow, templates, connections)) problems.push({ boxId: box.id, level: "error", text });
   }
   const looping = loopWithoutQuestion(flow);
   if (looping) {
@@ -243,7 +244,7 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = []): Proble
 
 const NO_PARTY = "Say which field has the party's number.";
 
-function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
+function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[], connections: ConnectionName[]): string[] {
   const out: string[] = [];
   const connected = (output: string) =>
     flow.lines.some((l) => l.source === box.id && l.sourceHandle === output && flow.boxes.some((b) => b.id === l.target));
@@ -390,9 +391,14 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[]): string[] {
       break;
     }
     case "call": {
-      const { method, url, headers, fields, keep } = box.data;
+      const { method, url, connectionId, headers, fields, keep } = box.data;
       if (!/^https:\/\/[^\s/?#{}]+([/?#]|$)/.test(url.trim())) out.push("Write an address that starts with https://. {{Words}} can only come after the name of the site.");
       out.push(...blankErrors(url));
+      if (connectionId) {
+        const chosen = connections.find((c) => c.id === connectionId);
+        if (!chosen) out.push("The chosen connection was deleted. Choose another.");
+        else if (siteOf(url) !== chosen.site) out.push(`The key of "${chosen.name}" is only for ${chosen.site}. Change the address or the connection.`);
+      }
       if (headers.some((h) => !/^[A-Za-z0-9_-]+$/.test(h.name.trim()))) out.push("Give each header a name of letters, numbers and -.");
       if (method !== "GET" && fields.some((f) => !f.name.trim())) out.push("One field that is sent has no name.");
       for (const { value } of [...headers, ...(method === "GET" ? [] : fields)]) out.push(...blankErrors(value));

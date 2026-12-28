@@ -19,13 +19,16 @@ services:
         generateValue: true
       - key: META_VERIFY_TOKEN
         generateValue: true
+      # Locks the keys that people enter under Connections. If it changes, they have to be entered again.
+      - key: CONNECTIONS_KEY
+        generateValue: true
       - key: MONGO_URI
         sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # These five may stay empty at first. Bots can be built and tried on the test phone without them.
+      # These five may stay empty. WhatsApp and Google are easier to connect in the app, under Automations, Connections.
       - key: META_ACCESS_TOKEN
         sync: false
       - key: META_PHONE_NUMBER_ID

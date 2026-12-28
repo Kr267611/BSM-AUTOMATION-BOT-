@@ -61,12 +61,12 @@ function once({ method, url, headers, body }: CallRequest, net: { request: typeo
 }
 
 /** `later`: the same call may work in a little while. */
-export async function tryCall(call: CallRequest, send: (call: CallRequest) => Promise<Answer>): Promise<{ text: string; error: string | null; later: boolean }> {
+export async function tryCall(call: CallRequest, send: (call: CallRequest) => Promise<Answer>): Promise<{ text: string; error: string | null; later: boolean; status: number | null }> {
   try {
     const { status, text } = await send(call);
     const good = status >= 200 && status < 300;
-    return { text, error: good ? null : `It answered with error ${status}${text.trim() ? `: ${text.trim().slice(0, 200)}` : ""}`, later: status === 429 || status >= 500 };
-  } catch (e) { return { text: "", error: e instanceof Error ? e.message : String(e), later: true }; }
+    return { text, error: good ? null : `It answered with error ${status}${text.trim() ? `: ${text.trim().slice(0, 200)}` : ""}`, later: status === 429 || status >= 500, status };
+  } catch (e) { return { text: "", error: e instanceof Error ? e.message : String(e), later: true, status: null }; }
 }
 
 /** The address as it may be shown: what comes after the ? can hold a key. */

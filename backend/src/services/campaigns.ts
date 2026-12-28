@@ -4,6 +4,7 @@ import { MEDIA_HEADERS, plainText, slotsOf } from "../../../shared/template.ts";
 import { HttpError } from "../http.ts";
 import { Campaign, Contact, Receiver, Template, type CampaignDoc, type ContactDoc, type ReceiverDoc, type TemplateDoc } from "../models.ts";
 import { whatNext } from "../whatsapp/graph.ts";
+import { NO_WHATSAPP } from "../whatsapp/sender.ts";
 import { audienceQuery } from "./audience.ts";
 import type { Deps } from "./conversation.ts";
 import { readFile } from "./files.ts";
@@ -102,6 +103,7 @@ type Header = { waId: string; fileId: CampaignDoc["templateId"]; name: string; m
 /** The picture or file of a template's heading, put at WhatsApp unless it is there already. */
 export async function headerFor(fileId: CampaignDoc["templateId"], waId: string | null, deps: Deps): Promise<Header> {
   const file = await readFile(fileId);
+  if (!waId && !deps.account) throw new Error(NO_WHATSAPP);
   return { waId: waId ?? await deps.account!.upload(file), fileId, name: file.name, mime: file.mime };
 }
 
@@ -111,7 +113,7 @@ export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: 
 
 /** Stops a campaign from being started half ready. */
 export async function assertReady(c: Pick<CampaignDoc, "templateId" | "values" | "fileId" | "audience">, deps: Deps): Promise<TemplateDoc> {
-  if (!deps.sender.ready) throw new HttpError(409, "WhatsApp sending is not connected yet. Open Channels, then WhatsApp number.");
+  if (!deps.sender.ready) throw new HttpError(409, `${NO_WHATSAPP}.`);
   const template = await Template.findById(c.templateId);
   if (!template) throw new HttpError(422, "Choose a template.");
   if (template.status !== "Approved") throw new HttpError(422, "Meta has not approved this template yet.");

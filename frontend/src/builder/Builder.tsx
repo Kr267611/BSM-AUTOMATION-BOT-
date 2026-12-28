@@ -3,6 +3,7 @@ import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowP
 import { ArrowLeft, CircleAlert, CircleCheck, FlaskConical, History, Plus, Smartphone, Undo2, X } from "lucide-react";
 import { Link, useBlocker, useParams } from "react-router-dom";
 import type { BotFull, PersonName, TemplateRow, WorkflowFull } from "../../../shared/api.ts";
+import type { ConnectionName } from "../../../shared/connection.ts";
 import { boxTitle, outputsOf, validateFlow, type Box, type BoxType, type FlowKind, type Problem } from "../../../shared/flow.ts";
 import { api, ApiFailure } from "../api.ts";
 import { loadTemplates } from "../pages/Templates.tsx";
@@ -11,6 +12,7 @@ import { Button, Dialog, ErrorNote, IconButton, Loading, messageOf, plural, Togg
 import { AddMenu } from "./AddMenu.tsx";
 import { BoxCard, ThreadLine } from "./BoxCard.tsx";
 import { BoxForm } from "./BoxForm.tsx";
+import { loadConnections } from "./CallForm.tsx";
 import { dye } from "./boxInfo.ts";
 import { Canvas, connect, freeSpot, newBox, newId, nextNo, nodeOf, prune, toFlow, toNodes, toThreads, type BoxNode, type CanvasTools, type From, type Thread } from "./canvas.ts";
 import { KINDS } from "./kinds.ts";
@@ -21,14 +23,14 @@ const nodeTypes = { box: BoxCard };
 const edgeTypes = { thread: ThreadLine };
 const FIT = { padding: "24px", maxZoom: 1 } as const;
 
-type Loaded = { first: BotFull & Partial<WorkflowFull>; people: PersonName[]; templates: TemplateRow[] };
+type Loaded = { first: BotFull & Partial<WorkflowFull>; people: PersonName[]; templates: TemplateRow[]; connections: ConnectionName[] };
 
 export default function BuilderPage({ kind }: { kind: FlowKind }) {
   const { id } = useParams();
   const { noun, path, api: at } = KINDS[kind];
   const { data, error, reload } = useLoad(useCallback(async (): Promise<Loaded> => {
-    const [first, people, templates] = await Promise.all([api<Loaded["first"]>("GET", `${at}/${id}`), api<PersonName[]>("GET", "/team/names"), kind === "workflow" ? loadTemplates() : null]);
-    return { first, people, templates: templates?.items ?? [] };
+    const [first, people, templates, connections] = await Promise.all([api<Loaded["first"]>("GET", `${at}/${id}`), api<PersonName[]>("GET", "/team/names"), kind === "workflow" ? loadTemplates() : null, kind === "workflow" ? loadConnections() : []]);
+    return { first, people, templates: templates?.items ?? [], connections };
   }, [kind, at, id]));
   if (error) return <div className="page"><ErrorNote retry={reload}>{error}</ErrorNote><p><Link to={path}>Back to all {noun}s</Link></p></div>;
   if (!data) return <Loading />;
@@ -37,13 +39,14 @@ export default function BuilderPage({ kind }: { kind: FlowKind }) {
 
 type Snapshot = { nodes: BoxNode[]; threads: Thread[]; reason: string };
 
-function Builder({ kind, first, people, templates }: { kind: FlowKind } & Loaded) {
+function Builder({ kind, first, people, templates, connections: atFirst }: { kind: FlowKind } & Loaded) {
   const { noun, path, api: at, area } = KINDS[kind];
   const change = useMay()(area, "change");
   const [name, setName] = useState(first.name);
   const [active, setActive] = useState(first.active);
   const [version, setVersion] = useState(first.version);
   const [address, setAddress] = useState(first.address ?? null);
+  const [connections, setConnections] = useState(atFirst);
   const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(toNodes(first.flow));
   const [threads, setThreads, onThreadsChange] = useEdgesState<Thread>(toThreads(first.flow));
   const [saved, setSaved] = useState(() => JSON.stringify([first.name, toFlow(toNodes(first.flow), toThreads(first.flow))]));
@@ -60,7 +63,7 @@ function Builder({ kind, first, people, templates }: { kind: FlowKind } & Loaded
   const { screenToFlowPosition, getViewport, setViewport, getNode } = useReactFlow<BoxNode, Thread>();
 
   const flow = useMemo(() => toFlow(nodes, threads), [nodes, threads]);
-  const problems = useMemo(() => validateFlow(flow, templates), [flow, templates]);
+  const problems = useMemo(() => validateFlow(flow, templates, connections), [flow, templates, connections]);
   const errors = problems.filter((p) => p.level === "error").length;
   const dyes = useMemo(() => dye(flow), [flow]);
   // Whoever may only look can move things and test, but has nothing to save.
@@ -251,7 +254,7 @@ function Builder({ kind, first, people, templates }: { kind: FlowKind } & Loaded
         : selected && (
           <aside className="panel" aria-label="Selected box">
             <IconButton label="Close" className="panel-close" onClick={() => select(null)}><X size={18} /></IconButton>
-            <BoxForm key={selected.id} box={selected} flow={flow} problems={tools.problems.get(selected.id) ?? []} tools={{ people, templates, id: first.id, address, onAddress: setAddress }} onChange={(data) => edit(selected, data)} onConnect={link} onShow={show} />
+            <BoxForm key={selected.id} box={selected} flow={flow} problems={tools.problems.get(selected.id) ?? []} tools={{ people, templates, id: first.id, address, onAddress: setAddress, connections, onConnections: setConnections }} onChange={(data) => edit(selected, data)} onConnect={link} onShow={show} />
           </aside>
         )}
 

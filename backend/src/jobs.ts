@@ -1,5 +1,6 @@
-import type { Sheets } from "./routes/settings.ts";
+import type { Env } from "./env.ts";
 import { runCampaigns } from "./services/campaigns.ts";
+import { testAccounts } from "./services/connections.ts";
 import { endWaits, type Deps } from "./services/conversation.ts";
 import { runHookCalls } from "./services/hooks.ts";
 import { startOnTime } from "./services/schedule.ts";
@@ -9,7 +10,7 @@ import { retryCalls } from "./services/webhooks.ts";
 import { runWorkflows } from "./services/workflowRuns.ts";
 
 /** Repeats each background job, one round after the other. Returns a function that stops them and waits for the rounds that are running. */
-export function startJobs(deps: Deps, sheets: Sheets): () => Promise<unknown> {
+export function startJobs(env: Env, deps: Deps): () => Promise<unknown> {
   const timers = new Set<NodeJS.Timeout>();
   const running = new Set<Promise<void>>();
   let stopped = false;
@@ -32,6 +33,7 @@ export function startJobs(deps: Deps, sheets: Sheets): () => Promise<unknown> {
   every(3, "workflows", () => runWorkflows(deps, () => stopped));
   every(5, "calls to other apps", () => runHookCalls());
   every(300, "templates that wait for Meta", () => checkPending(deps.account));
-  if (sheets) every(3, "Google Sheet rows", () => runSheetRows(sheets.client));
+  every(3600, "test of the accounts", () => testAccounts(env, deps));
+  every(3, "Google Sheet rows", async () => { if (deps.sheets) await runSheetRows(deps.sheets); });
   return () => { stopped = true; timers.forEach(clearTimeout); return Promise.all(running); };
 }

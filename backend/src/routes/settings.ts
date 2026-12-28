@@ -7,31 +7,28 @@ import type { Env } from "../env.ts";
 import { HttpError, idOf, me, read, requireAccess } from "../http.ts";
 import { Hook, HookCall, SheetRow, WebhookLog, type HookFields } from "../models.ts";
 import { record } from "../services/activity.ts";
+import type { Deps } from "../services/conversation.ts";
 import { hookUrlProblem, newSecret } from "../services/hooks.ts";
-import { retryRows, STUCK, type SheetsClient } from "../services/sheets.ts";
-import type { Account } from "../whatsapp/account.ts";
-
-export type Sheets = { email: string; client: SheetsClient } | null;
+import { retryRows, STUCK } from "../services/sheets.ts";
 
 /** The address of this app, without / at the end. */
 export const siteUrl = (env: Env) => (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL).replace(/\/$/, "");
 
-export function settingsRoutes(env: Env, sheets: Sheets, account: Account | null | undefined) {
+export function settingsRoutes(env: Env, deps: Deps) {
   const router = Router();
   router.use(requireAccess("connections"));
 
   router.get("/", async (req, res) => {
     const site = siteUrl(env) || `${req.protocol}://${req.host}`;
-    const names = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_APP_SECRET", "META_VERIFY_TOKEN", "META_BUSINESS_ACCOUNT_ID"] as const;
     let numberError: string | null = null;
     const [number, waiting, failed, example] = await Promise.all([
-      account?.health().catch((e: unknown) => { numberError = e instanceof Error ? e.message : "WhatsApp did not answer"; return null; }) ?? null,
+      deps.account?.health().catch((e: unknown) => { numberError = e instanceof Error ? e.message : "WhatsApp did not answer"; return null; }) ?? null,
       SheetRow.countDocuments({ status: "waiting" }), SheetRow.countDocuments({ status: "failed" }), SheetRow.findOne(STUCK).sort({ at: -1 }),
     ]);
     const settings: Settings = {
-      meta: { webhookUrl: `${site}/webhooks/meta`, verifyToken: env.META_VERIFY_TOKEN || null, missing: names.filter((n) => !env[n]), number, numberError },
+      meta: { webhookUrl: `${site}/webhooks/meta`, verifyToken: env.META_VERIFY_TOKEN || null, sends: deps.sender.ready, receives: !!deps.appSecret, number, numberError },
       combot: { webhookUrl: env.COMBOT_WEBHOOK_SECRET ? `${site}/webhooks/combot/${env.COMBOT_WEBHOOK_SECRET}` : null },
-      google: { email: sheets?.email ?? null },
+      google: { email: deps.sheetsEmail ?? null },
       rows: { waiting, failed, error: example?.error ?? null },
     };
     res.json(settings);
@@ -74,9 +71,9 @@ export function settingsRoutes(env: Env, sheets: Sheets, account: Account | null
     const { link, tab } = read(z.object({ link: z.string(), tab: z.string().trim().min(1, "write the tab's name") }), req.body);
     const id = sheetIdFrom(link);
     if (!id) throw new HttpError(400, "This is not a Google Sheet link.");
-    if (!sheets) throw new HttpError(409, "Google Sheets is not set up yet. Open Workspace, then Google Sheets.");
+    if (!deps.sheets) throw new HttpError(409, "Google Sheets is not connected yet. Open Automations, then Connections.");
     try {
-      res.json({ headers: (await sheets.client.headers(id, tab)).filter((h) => h.trim()) });
+      res.json({ headers: (await deps.sheets.headers(id, tab)).filter((h) => h.trim()) });
     } catch (e) {
       throw new HttpError(409, e instanceof Error ? e.message : "Google did not answer.");
     }

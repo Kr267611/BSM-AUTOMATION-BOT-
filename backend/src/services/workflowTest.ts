@@ -4,7 +4,8 @@ import { boxTitle, type Flow } from "../../../shared/flow.ts";
 import { plainText } from "../../../shared/template.ts";
 import { fill, NOT_IN_WORKFLOWS, runWorkflow, wordsText, type Ports } from "../engine/run.ts";
 import { Contact, Template, type ContactDoc } from "../models.ts";
-import { callOut, shownUrl, tryCall } from "./callOut.ts";
+import { shownUrl } from "./callOut.ts";
+import { callAs } from "./connections.ts";
 import { fieldsOf } from "./contacts.ts";
 import type { Deps } from "./conversation.ts";
 import { valuesFrom } from "./templates.ts";
@@ -64,8 +65,8 @@ export async function testWorkflow(flow: Flow, data: Record<string, string>, may
       did(`${rows.length === 1 ? "1 row fits" : `${rows.length} rows fit, and each would get its own run`}. This test goes on with row ${first.no}: ${wordsText(first.words)}`);
       return first;
     },
-    async call(request) {
-      if (request.method === "GET" && mayRead) return tryCall(request, deps.callOut ?? callOut);
+    async call(request, connectionId) {
+      if (request.method === "GET" && mayRead) return callAs(connectionId, request, deps);
       did(`Would call ${shownUrl(request.url)}${request.body ? ` with ${request.body.slice(0, 300)}` : ""}`);
       return { error: null, text: null };
     },

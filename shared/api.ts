@@ -94,7 +94,7 @@ export type Home = {
   waiting: { chats: number; complaints: number | null };
   campaigns: { id: string; name: string; done: number; total: number }[];
   /** Only for Admin and MIS. */
-  system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null } | null;
+  system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null; broken: { name: string; error: string }[] } | null;
 };
 
 /** One number for each day in India, the oldest first. */
@@ -139,7 +139,7 @@ export type WorkflowStats = {
 };
 
 export type Settings = {
-  meta: { webhookUrl: string; verifyToken: string | null; missing: string[]; number: NumberHealth | null; numberError: string | null };
+  meta: { webhookUrl: string; verifyToken: string | null; sends: boolean; receives: boolean; number: NumberHealth | null; numberError: string | null };
   combot: { webhookUrl: string | null };
   google: { email: string | null };
   rows: { waiting: number; failed: number; error: string | null };

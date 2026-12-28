@@ -30,7 +30,8 @@ export function HomePage() {
       {system && (
         <div className="stack">
           {system.liveBots === 0 && <div className="note"><span>No chatbot is on, so nobody gets an automatic reply.</span><Link to="/bots">Open chatbots</Link></div>}
-          {!system.sendingReady && <div className="note"><span>WhatsApp sending is not connected yet. You can still build bots and try them on the test phone.</span><Link to="/whatsapp">Connect the number</Link></div>}
+          {!system.sendingReady && <div className="note"><span>WhatsApp sending is not connected yet. You can still build bots and try them on the test phone.</span><Link to="/connections">Connect the number</Link></div>}
+          {system.broken.map((c, i) => <div key={i} className="note note-error"><span>The connection {c.name} does not work: {c.error.replace(/\.$/, "")}.</span><Link to="/connections">Fix this</Link></div>)}
           {system.stuckRows > 0 && <div className="note note-error"><span>{plural(system.stuckRows, "row")} could not be written to Google Sheets: {system.stuckReason}.</span><Link to="/google">Fix this</Link></div>}
         </div>
       )}

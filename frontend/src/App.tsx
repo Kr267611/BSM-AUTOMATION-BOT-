@@ -11,6 +11,7 @@ import { CampaignsPage } from "./pages/Campaigns.tsx";
 import { ChatsPage } from "./pages/Chats.tsx";
 import { ComplaintsPage } from "./pages/Complaints.tsx";
 import { ContactsPage } from "./pages/Contacts.tsx";
+import { ConnectionsPage } from "./pages/Connections.tsx";
 import { GoogleSheetsPage } from "./pages/GoogleSheets.tsx";
 import { HomePage } from "./pages/Home.tsx";
 import { ImportPage } from "./pages/ImportContacts.tsx";
@@ -56,6 +57,7 @@ const router = createBrowserRouter([{
     { path: "/automations/analytics", element: <WorkflowAnalyticsPage /> },
     { path: "/automations/runs", element: <RunsPage /> },
     { path: "/automations/:id", element: <Suspense fallback={<Loading />}><Builder kind="workflow" /></Suspense> },
+    { path: "/connections", element: <ConnectionsPage /> },
     { path: "/costs", element: <CostsPage /> },
     { path: "/activity", element: <ActivityPage /> },
     { path: "/whatsapp", element: <WhatsAppPage /> },

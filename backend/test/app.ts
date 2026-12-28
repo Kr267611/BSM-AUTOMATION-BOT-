@@ -9,13 +9,14 @@ import { readEnv } from "../src/env.ts";
 import { User, type Role } from "../src/models.ts";
 import type { Answer, CallRequest } from "../src/services/callOut.ts";
 import type { Deps } from "../src/services/conversation.ts";
+import { lockWith } from "../src/services/lock.ts";
 import type { Account, MetaTemplate, Upload } from "../src/whatsapp/account.ts";
 import type { Content, Recipient } from "../src/whatsapp/sender.ts";
 import { useDatabase } from "./db.ts";
 
 export const env = readEnv({
   MONGO_URI: "x", JWT_SECRET: "s".repeat(40), META_APP_SECRET: "app-secret", META_VERIFY_TOKEN: "verify-me", META_PHONE_NUMBER_ID: "111",
-  COMBOT_WEBHOOK_SECRET: "c".repeat(30), ADMIN_EMAIL: "Boss@example.com", ADMIN_PASSWORD: "first-password",
+  COMBOT_WEBHOOK_SECRET: "c".repeat(30), ADMIN_EMAIL: "Boss@example.com", ADMIN_PASSWORD: "first-password", CONNECTIONS_KEY: "k".repeat(30),
 });
 
 /** WhatsApp, Google and other programs as the tests see them. `refuse` decides per send whether it fails. */
@@ -41,7 +42,7 @@ function fakeWorld() {
     health: async () => ({ phone: "+91 98000 00000", name: "Test", quality: "GREEN", status: "CONNECTED", limit: "1K" }),
   };
   const deps: Deps = {
-    now: () => new Date(), phoneNumberId: "111", siteUrl: "https://bot.example.com", account,
+    now: () => new Date(), phoneNumberId: "111", siteUrl: "https://bot.example.com", account, appSecret: env.META_APP_SECRET, lock: lockWith(env.CONNECTIONS_KEY), sheetsEmail: "robot@example.com",
     sheets: { headers: async () => ["Date", "Phone"], append: async () => {}, rows: async () => { world.reads++; if (world.sheetDown) throw world.sheetDown; return world.sheet; } },
     callOut: async (call) => { world.calls.push(call); return world.answer(); },
     sender: { ready: true, send: async (to, content) => { const no = world.refuse(to); if (no) throw no; const id = `out${++count}`; world.sent.push({ to, content, id }); return { id }; } },
@@ -56,8 +57,7 @@ export function useApp() {
   let server: Server;
   const app = { base: "", world, deps, api, login, upload };
   before(async () => {
-    const sheets = { email: "robot@example.com", client: deps.sheets! };
-    server = createApp({ env, deps, sheets }).listen(0);
+    server = createApp({ env, deps }).listen(0);
     await new Promise((r) => server.once("listening", r));
     app.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
