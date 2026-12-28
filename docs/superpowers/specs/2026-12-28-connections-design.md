@@ -28,6 +28,20 @@ connection* asks for the kind and its keys, tests them, and saves them. The box 
 - A connection that a live workflow needs cannot be deleted. If WhatsApp goes away, a running campaign pauses.
 - Who may see and change them: the area "Connections" in Roles. Whoever may change workflows can choose a key without seeing it.
 
+## WhatsApp with two keys
+
+People had to copy two IDs from Meta, and an address and a verify token to it. Meta tells or takes all four by itself, so the
+dialog asks for the access token and the app secret only.
+
+- The token's own description (`debug_token`) names its WhatsApp accounts, when it ends, and which rights it has. One number is
+  taken at once, several are offered in a list. When Meta names no account, the two IDs can be typed.
+- Saving then gives the Meta app our address (`<app>/subscriptions`) and subscribes it to the account
+  (`<account>/subscribed_apps`). Meta's pages disagree on whether the first call is open to WhatsApp, so a refusal is shown as
+  the reason, sending still works, and the steps by hand stay on the page WhatsApp number.
+- Two things could disturb another program. A Meta app that sends its messages elsewhere is never changed: it needs an app of
+  its own. When another app is subscribed to the account, both would get the messages, so a person has to press the button.
+- The hourly test looks whether messages still come in. The Dashboard says when they do not, and when the token ends within a week.
+
 ## Not in this part
 
 Ready boxes for email, AI and Telegram; "Sign in with Google"; more than one WhatsApp number.

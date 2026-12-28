@@ -4,7 +4,7 @@ import { CONNECTIONS, KEY_PLACES, siteOf, type KeyPlace } from "../../../shared/
 import type { Env } from "../env.ts";
 import { idOf, me, read, requireAccess } from "../http.ts";
 import { record } from "../services/activity.ts";
-import { connectionList, removeConnection, saveConnection, testConnection } from "../services/connections.ts";
+import { connectionList, findNumbers, removeConnection, saveConnection, startReceiving, testConnection } from "../services/connections.ts";
 import type { Deps } from "../services/conversation.ts";
 import { hookUrlProblem } from "../services/hooks.ts";
 
@@ -48,6 +48,14 @@ export function connectionRoutes(env: Env, deps: Deps) {
     const c = await saveConnection(idOf(req), read(Body, req.body), env, deps);
     await record(me(res), `Changed the connection ${c.name}`, "/connections");
     res.json({ id: String(c._id) });
+  });
+  router.post("/whatsapp/numbers", async (req, res) => {
+    res.json(await findNumbers(read(z.object({ id: z.string().regex(/^[0-9a-f]{24}$/).optional(), token: secret, appSecret: secret }), req.body), env, deps));
+  });
+  router.post("/:id/receive", async (req, res) => {
+    const c = await startReceiving(idOf(req), env, deps);
+    if (c.details.receives) await record(me(res), `Switched on receiving for ${c.name}`, "/connections");
+    res.json(await list());
   });
   router.post("/:id/test", async (req, res) => {
     await testConnection(idOf(req), env, deps);

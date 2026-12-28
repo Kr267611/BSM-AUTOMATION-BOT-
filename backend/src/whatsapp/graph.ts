@@ -1,5 +1,6 @@
 /** Calls to Meta's Graph API. */
-export interface MetaConfig { token: string; phoneNumberId: string; version: string; baseUrl?: string; fetchFn?: typeof fetch }
+export interface GraphConfig { token: string; version: string; baseUrl?: string; fetchFn?: typeof fetch }
+export interface MetaConfig extends GraphConfig { phoneNumberId: string }
 
 export class MetaError extends Error {
   /** Meta's own number for the reason. Null when Meta gave none. */
@@ -10,7 +11,7 @@ export class MetaError extends Error {
 type Reply = { error?: { message?: string; code?: number; error_user_msg?: string; error_data?: { details?: string } } };
 type Call = { json?: unknown; body?: Uint8Array<ArrayBuffer> | FormData; headers?: Record<string, string>; query?: Record<string, string>; seconds?: number };
 
-export function graph({ token, version, baseUrl = "https://graph.facebook.com", fetchFn = fetch }: MetaConfig) {
+export function graph({ token, version, baseUrl = "https://graph.facebook.com", fetchFn = fetch }: GraphConfig) {
   return async function call<T extends object>(method: "GET" | "POST" | "DELETE", path: string, { json, body, headers, query, seconds = 15 }: Call = {}): Promise<T> {
     const res = await fetchFn(`${baseUrl}/${version}/${path}${query ? `?${new URLSearchParams(query)}` : ""}`, {
       method,

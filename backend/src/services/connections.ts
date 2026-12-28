@@ -1,7 +1,7 @@
 /** Accounts in other programs: tested, locked away, and put to work at once. */
 import { createHmac } from "node:crypto";
 import type { FlattenMaps, Types } from "mongoose";
-import { CONNECTIONS, ONE_ONLY, type ConnectionKind, type ConnectionList, type ConnectionName, type ConnectionRow, type KeyPlace } from "../../../shared/connection.ts";
+import { CONNECTIONS, ONE_ONLY, type ConnectionKind, type ConnectionList, type ConnectionName, type ConnectionRow, type FoundNumber, type KeyPlace } from "../../../shared/connection.ts";
 import type { Flow, FlowKind } from "../../../shared/flow.ts";
 import type { Env } from "../env.ts";
 import { HttpError } from "../http.ts";
@@ -9,6 +9,7 @@ import { Bot, Campaign, Connection, Workflow, type ConnectionDoc, type Connectio
 import { metaAccount } from "../whatsapp/account.ts";
 import { graph } from "../whatsapp/graph.ts";
 import { metaSender, noSender } from "../whatsapp/sender.ts";
+import { metaSetup } from "../whatsapp/setup.ts";
 import { callOut, tryCall, type CallRequest } from "./callOut.ts";
 import type { Deps } from "./conversation.ts";
 import type { Keys, Lock } from "./lock.ts";
@@ -60,6 +61,9 @@ export async function useConnections(env: Env, deps: Deps) {
 
 const metaConfig = (w: Record<string, string>, env: Env) => ({ token: w.token!, phoneNumberId: w.phoneNumberId!, businessId: w.businessId ?? "", version: env.META_API_VERSION, baseUrl: env.META_BASE_URL });
 
+const WRONG_SECRET = "Check the app secret: it must come from the same app as the token.";
+const NOTHING: { ends: Date | null; lacks: string[] } = { ends: null, lacks: [] };
+
 /** Asks the other side whether the account works, and throws a reason that says what is wrong. Returns what it learned, or null when there was nothing to ask. */
 async function check(c: { kind: ConnectionKind; details: Details; keys: Keys }, env: Env, deps: Deps): Promise<Details | null> {
   const { details, keys } = c;
@@ -76,8 +80,11 @@ async function check(c: { kind: ConnectionKind; details: Details; keys: Keys }, 
     const number = await ask<{ display_phone_number?: string; verified_name?: string }>("Check the access token and the phone number ID.", config.phoneNumberId, { fields: "display_phone_number,verified_name" });
     await ask("Check the WhatsApp account ID, and that the token may manage that account.", `${config.businessId}/message_templates`, { fields: "id", limit: "1" });
     // Meta compares this proof with the secret of the app that made the token.
-    if (keys.appSecret) await ask("Check the app secret: it must come from the same app as the token.", config.phoneNumberId, { fields: "id", appsecret_proof: createHmac("sha256", keys.appSecret).update(config.token).digest("hex") });
-    return { phone: number.display_phone_number ?? "", business: number.verified_name ?? "" };
+    if (keys.appSecret) await ask(WRONG_SECRET, config.phoneNumberId, { fields: "id", appsecret_proof: createHmac("sha256", keys.appSecret).update(config.token).digest("hex") });
+    // Only a help, so a refusal here changes nothing.
+    const { ends, lacks } = keys.appSecret ? await metaSetup(config, keys.appSecret).token().catch(() => NOTHING) : NOTHING;
+    if (lacks.length) throw new Error(`The token may not do enough. Make a new one in Meta and tick ${lacks.join(" and ")}`);
+    return { phone: number.display_phone_number ?? "", business: number.verified_name ?? "", ends: ends?.toISOString() ?? "" };
   }
   if (!details.testUrl) return null;
   const { error } = await callWith({ kind: "key", details, keys }, { method: "GET", url: details.testUrl, headers: {}, body: null }, deps);
@@ -119,22 +126,78 @@ export async function saveConnection(id: string | null, input: ConnectionInput, 
     error = reasonOf(e);
     if (input.kind !== "key" || !input.anyway) throw new HttpError(409, `${error}${/[.!?]$/.test(error) ? "" : "."}`);
   }
-  if (kind === "whatsapp") details.receives = keys.appSecret ? "yes" : "";
+  if (kind === "whatsapp") details.appSecret = keys.appSecret ? "yes" : "";
   const oldBusiness = before?.details.businessId;
+  // After a new name only, what someone switched off at Meta stays off.
+  const fresh = !before || input.kind === "whatsapp" && (!!input.token || !!input.appSecret || details.phoneNumberId !== before.details.phoneNumberId || details.businessId !== oldBusiness);
   const c = before ?? new Connection({ kind });
   c.set({ name, details: { ...details, ...learned }, locked: lock.close(keys, boundTo(kind, details)), state: error ? "failed" : learned ? "working" : "untested", error, testedAt: error || learned ? deps.now() : null });
   c.markModified("details");
   await c.save();
   await putToWork(kind, env, deps, oldBusiness);
-  return c;
+  return kind === "whatsapp" ? noteReceiving(c, keys, env, deps, fresh ? "ifFree" : "look") : c;
+}
+
+/** The numbers that a token may use, to choose from. With an `id`, empty keys are the saved ones. */
+export async function findNumbers({ id, token, appSecret }: { id?: string | undefined; token: string; appSecret: string }, env: Env, deps: Deps): Promise<FoundNumber[]> {
+  const old = id && (!token || !appSecret) ? keysOf(await findConnection(id), deps) : {};
+  const keys = { token: token || old.token || "", appSecret: appSecret || old.appSecret || "" };
+  if (!keys.token || !keys.appSecret) throw new HttpError(400, `Enter the ${keys.token ? "app secret" : "access token"}.`);
+  const config = metaConfig(keys, env);
+  const refused = (what: string) => (e: unknown): never => { throw new HttpError(409, `${what} WhatsApp said: ${reasonOf(e).replace(/\.$/, "")}.`); };
+  const setup = metaSetup(config, keys.appSecret);
+  await graph(config)("GET", "app").catch(refused("Check the access token."));
+  const { lacks } = await setup.token().catch(refused(WRONG_SECRET));
+  if (lacks.length) throw new HttpError(409, `The token may not do enough. Make a new one in Meta and tick ${lacks.join(" and ")}.`);
+  return setup.numbers().catch(refused("The numbers of this account could not be read."));
+}
+
+/** The address of this app that Meta calls. */
+export const metaAddress = (site: string) => `${site}/webhooks/meta`;
+
+/**
+ * Finds out whether messages from parties come in, and switches that on: "ifFree" only when no other app gets the messages of this
+ * account, "always" also beside another app. Never takes over a Meta app that sends its messages elsewhere. That it cannot be switched on does not
+ * stop the account from sending, so it is noted and not thrown.
+ */
+async function noteReceiving(c: ConnectionDoc, keys: Keys, env: Env, deps: Deps, how: "look" | "ifFree" | "always"): Promise<ConnectionDoc> {
+  const address = deps.siteUrl ? metaAddress(deps.siteUrl) : "", { businessId } = c.details as { businessId: string };
+  const silent = async (): Promise<string> => {
+    if (!keys.appSecret) return "Add the app secret";
+    if (!address) return "Set PUBLIC_URL on the server to the address of this app";
+    if (!env.META_VERIFY_TOKEN) return "Set META_VERIFY_TOKEN on the server to any text";
+    const setup = metaSetup(metaConfig({ ...c.details, ...keys }, env), keys.appSecret);
+    const now = await setup.receiving(businessId, address);
+    if (now.on) return "";
+    // The site only: the rest of the address can hold a secret.
+    if (now.goesTo && now.goesTo !== address) return `This Meta app sends its messages to ${URL.canParse(now.goesTo) ? new URL(now.goesTo).host : "another program"}. Use an app of its own here, so that the other program keeps working`;
+    if (how !== "always" && now.others.length) return `${now.others.join(" and ")} already ${now.others.length === 1 ? "gets" : "get"} the messages of this account. Switch it on here only if both should get them; only one may answer`;
+    if (how === "look") return "It is switched off at Meta";
+    await setup.receive(businessId, address, env.META_VERIFY_TOKEN);
+    return (await setup.receiving(businessId, address)).on ? "" : "Meta took the address, but does not send messages to it yet. Try again in a minute";
+  };
+  const why = await silent().catch((e: unknown) => `WhatsApp said: ${reasonOf(e)}`);
+  c.set({ details: { ...c.details, receives: why ? "" : "yes", silent: why } });
+  c.markModified("details");
+  return c.save();
+}
+
+/** Someone wants the messages here, also when another app gets them too. */
+export async function startReceiving(id: string, env: Env, deps: Deps): Promise<ConnectionDoc> {
+  const c = await findConnection(id);
+  if (c.kind !== "whatsapp") throw new HttpError(400, "Only WhatsApp receives messages.");
+  let keys: Keys;
+  try { keys = keysOf(c, deps); } catch (e) { throw new HttpError(409, `${reasonOf(e)}.`); }
+  return noteReceiving(c, keys, env, deps, "always");
 }
 
 /** Asks again with what is saved. */
 export async function testConnection(id: string, env: Env, deps: Deps): Promise<ConnectionDoc> {
   const c = await findConnection(id);
-  let change: Partial<ConnectionFields>;
+  let change: Partial<ConnectionFields>, keys: Keys = {};
   try {
-    const learned = await check({ kind: c.kind, details: c.details, keys: keysOf(c, deps) }, env, deps);
+    keys = keysOf(c, deps);
+    const learned = await check({ kind: c.kind, details: c.details, keys }, env, deps);
     if (!learned) throw new HttpError(409, "There is no address to test with. Edit the connection and add one.");
     change = { state: "working", error: null, details: { ...c.details, ...learned } };
   } catch (e) {
@@ -143,7 +206,8 @@ export async function testConnection(id: string, env: Env, deps: Deps): Promise<
   }
   c.set({ ...change, testedAt: deps.now() });
   c.markModified("details");
-  return c.save();
+  await c.save();
+  return c.kind === "whatsapp" && c.state === "working" ? noteReceiving(c, keys, env, deps, "look") : c;
 }
 
 /** Keys can end by themselves, as Meta's test tokens do after a day. The Dashboard then says so. */

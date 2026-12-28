@@ -43,8 +43,11 @@ export function homeRoutes(deps: Deps) {
 
     let system: Home["system"] = null;
     if (mayHere(res, "connections")) {
-      const [liveBots, stuckRows, example, broken] = await Promise.all([Bot.countDocuments({ active: true }), SheetRow.countDocuments(STUCK), SheetRow.findOne(STUCK).sort({ at: -1 }), Connection.find({ state: "failed" }).sort({ name: 1 }).lean()]);
-      system = { liveBots, sendingReady: deps.sender.ready, stuckRows, stuckReason: example?.error ?? null, broken: broken.map((c) => ({ name: c.name, error: c.error ?? "" })) };
+      const [liveBots, stuckRows, example, broken, whatsapp] = await Promise.all([Bot.countDocuments({ active: true }), SheetRow.countDocuments(STUCK), SheetRow.findOne(STUCK).sort({ at: -1 }), Connection.find({ state: "failed" }).sort({ name: 1 }).lean(),
+        Connection.findOne({ kind: "whatsapp", state: "working" }).lean()]);
+      const { silent, ends } = whatsapp?.details ?? {};
+      system = { liveBots, sendingReady: deps.sender.ready, stuckRows, stuckReason: example?.error ?? null, broken: broken.map((c) => ({ name: c.name, error: c.error ?? "" })),
+        silent: silent || null, tokenEnds: ends && +new Date(ends) - now < WEEK ? ends : null };
     }
     const home: Home = {
       today: { received, sent, failed },

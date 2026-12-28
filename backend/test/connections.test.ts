@@ -5,8 +5,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { DEFAULT_ACCESS, type Access } from "../../shared/access.ts";
-import type { Home, RunPage, RunStep, WorkflowFull } from "../../shared/api.ts";
-import { siteOf, type ConnectionList, type ConnectionName } from "../../shared/connection.ts";
+import type { Home, RunPage, RunStep, Settings, WorkflowFull } from "../../shared/api.ts";
+import { siteOf, type ConnectionList, type ConnectionName, type FoundNumber } from "../../shared/connection.ts";
 import { validateFlow, type BoxData } from "../../shared/flow.ts";
 import { emptyTemplate } from "../../shared/template.ts";
 import { Campaign, Connection, Contact, RoleAccess, Template } from "../src/models.ts";
@@ -221,8 +221,10 @@ test("without the server's lock nothing is saved, and with another one the keys 
   assert.equal((await tryOut(calling(id))).error, null);
 });
 
-/** Meta as the app sees it: one number, one account, one good token. */
-const meta = { token: "good-token", calls: [] as { method: string; path: string; query: URLSearchParams; token: string; body: string }[], server: null as http.Server | null };
+/** Meta as the app sees it: two accounts, one good token, and one app whose messages go nowhere at first. */
+type Subs = { object: string; callback_url: string; active: boolean; fields: { name: string }[] }[];
+const newApp = () => ({ subs: [] as Subs, apps: [] as object[], targets: ["22222"] as string[] | undefined, scopes: ["whatsapp_business_management", "whatsapp_business_messaging"], ends: 0, noSwitch: false });
+const meta = { ...newApp(), token: "good-token", calls: [] as { method: string; path: string; query: URLSearchParams; token: string; body: string }[], server: null as http.Server | null };
 before(async () => {
   meta.server = http.createServer(async (req, res) => {
     const url = new URL(req.url!, "http://meta");
@@ -233,7 +235,25 @@ before(async () => {
     meta.calls.push({ method: req.method!, path, query: url.searchParams, token, body });
     const answer = (status: number, data: object) => { res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data)); };
     const no = (message: string, code = 100) => answer(400, { error: { message, code } });
+    if (path === "debug_token" || path === "777/subscriptions") {
+      if (token !== "777|real-secret") return no("Invalid OAuth access token signature.", 190);
+      if (path === "debug_token") return answer(200, { data: { app_id: "777", is_valid: url.searchParams.get("input_token") === meta.token, expires_at: meta.ends, scopes: meta.scopes, granular_scopes: meta.scopes.map((scope) => ({ scope, ...(meta.targets ? { target_ids: meta.targets } : {}) })) } });
+      if (req.method === "GET") return answer(200, { data: meta.subs });
+      if (meta.noSwitch) return no("WhatsApp webhooks must be configured using the App Dashboard");
+      const { object, callback_url, verify_token, fields } = JSON.parse(body) as { object: string; callback_url: string; verify_token: string; fields: string[] };
+      const echo = await fetch(`${callback_url}?hub.mode=subscribe&hub.challenge=4321&hub.verify_token=${encodeURIComponent(verify_token)}`);
+      if (!echo.ok || await echo.text() !== "4321") return no("Callback verification failed", 2200);
+      meta.subs = [{ object, callback_url, active: true, fields: fields.map((name) => ({ name })) }];
+      return answer(200, { success: true });
+    }
     if (token !== meta.token) return no("Error validating access token", 190);
+    if (path === "app") return answer(200, { id: "777", name: "Our app" });
+    if (path.endsWith("/subscribed_apps")) {
+      if (req.method === "POST") meta.apps.push({ whatsapp_business_api_data: { id: "777", name: "Our app" } });
+      return answer(200, req.method === "POST" ? { success: true } : { data: meta.apps });
+    }
+    if (path === "22222/phone_numbers") return answer(200, { data: [{ id: "11111", display_phone_number: "+91 98000 00001", verified_name: "Test Mill" }] });
+    if (path === "33333/phone_numbers") return answer(200, { data: [{ id: "11112", display_phone_number: "+91 98000 00002", verified_name: "Second Mill" }] });
     const proof = url.searchParams.get("appsecret_proof");
     if (proof && proof !== createHmac("sha256", "real-secret").update(token).digest("hex")) return no("Invalid appsecret_proof provided in the API argument");
     if (path === "22222/message_templates" || path === "33333/message_templates") return answer(200, { data: [{ id: "900", name: "from_meta", language: "en", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "Hello" }] }] });
@@ -245,6 +265,7 @@ before(async () => {
   env.META_BASE_URL = `http://127.0.0.1:${(meta.server.address() as AddressInfo).port}`;
 });
 after(() => { meta.server!.closeAllConnections(); meta.server!.close(); });
+beforeEach(() => { Object.assign(meta, newApp(), { token: "good-token" }); meta.calls.length = 0; deps.siteUrl = app.base; });
 const whatsapp = (over = {}) => ({ kind: "whatsapp", name: "Mill number", phoneNumberId: "11111", businessId: "22222", token: "good-token", appSecret: "real-secret", ...over });
 const signed = (secret: string) => {
   const body = JSON.stringify({ object: "whatsapp_business_account", entry: [] });
@@ -274,7 +295,7 @@ test("WhatsApp: works at once, for sending, receiving and templates, and stops w
 
   const contact = await Contact.create({ phone: "919800000009", name: "Party", lastInboundAt: new Date() });
   assert.ok((await api(cookie, "POST", `/api/chats/${contact._id}/reply`, { text: "Hello" })).status < 300);
-  const sent = meta.calls.at(-1)!;
+  const sent = meta.calls.findLast((call) => call.path.endsWith("/messages"))!;
   assert.deepEqual([sent.path, sent.token], ["11111/messages", "good-token"]);
   assert.equal(world.sent.length, 0);
   assert.equal(await signed("real-secret"), 200);
@@ -291,6 +312,104 @@ test("WhatsApp: works at once, for sending, receiving and templates, and stops w
   assert.equal(await signed(env.META_APP_SECRET), 200);
   const refused = await api(cookie, "POST", `/api/chats/${contact._id}/reply`, { text: "Hello" });
   assert.match(JSON.stringify(refused.body), /Open Automations, then Connections/);
+});
+
+const find = (over: object = {}, as = cookie) => api(as, "POST", "/api/connections/whatsapp/numbers", { token: "good-token", appSecret: "real-secret", ...over });
+
+test("WhatsApp: the token and the app secret are enough to find the numbers", async () => {
+  assert.deepEqual((await find()).body, [{ businessId: "22222", phoneNumberId: "11111", phone: "+91 98000 00001", name: "Test Mill" }]);
+  meta.targets = ["22222", "33333", "44444"]; // The last one is not a WhatsApp account.
+  assert.deepEqual(((await find()).body as FoundNumber[]).map((n) => n.phoneNumberId), ["11111", "11112"]);
+  meta.targets = ["44444"];
+  assert.match(JSON.stringify((await find()).body), /could not be read.*Object does not exist/);
+  meta.targets = undefined; // A token for all accounts names none.
+  assert.deepEqual((await find()).body, []);
+  for (const [change, said] of [[{ token: "old-token" }, /Check the access token.*Error validating/], [{ appSecret: "other" }, /Check the app secret/], [{ token: "" }, /Enter the access token/], [{ appSecret: "" }, /Enter the app secret/]] as const) {
+    const res = await find(change);
+    assert.ok([400, 409].includes(res.status));
+    assert.match(JSON.stringify(res.body), said);
+  }
+  meta.scopes = ["whatsapp_business_management"];
+  assert.match(JSON.stringify((await find()).body), /tick whatsapp_business_messaging/);
+  assert.match(JSON.stringify((await add(whatsapp())).body), /tick whatsapp_business_messaging/);
+  assert.equal(await Connection.countDocuments(), 0);
+});
+
+test("WhatsApp: the saved keys find the numbers again, but only for those who may change connections", async () => {
+  const id = await added(whatsapp());
+  assert.equal(((await find({ id, token: "", appSecret: "" })).body as FoundNumber[]).length, 1);
+  await access("Sales", { connections: "see" });
+  const sales = (await login("Sales")).cookie;
+  assert.equal((await find({ id, token: "", appSecret: "" }, sales)).status, 403);
+  assert.equal((await api(sales, "POST", `/api/connections/${id}/receive`)).status, 403);
+});
+
+const details = async () => (await list()).items[0]!.details;
+const changed = () => meta.calls.filter((call) => call.method === "POST" && !call.path.endsWith("/messages"));
+
+test("WhatsApp: messages come in without a step at Meta", async () => {
+  meta.ends = Math.floor(Date.now() / 1000) + 3600;
+  const id = await added(whatsapp());
+  assert.deepEqual([(await details()).receives, (await details()).silent, (await details()).ends], ["yes", "", new Date(meta.ends * 1000).toISOString()]);
+  assert.deepEqual(changed().map((call) => call.path), ["777/subscriptions", "22222/subscribed_apps"]);
+  assert.deepEqual(JSON.parse(changed()[0]!.body), { object: "whatsapp_business_account", callback_url: `${app.base}/webhooks/meta`, verify_token: env.META_VERIFY_TOKEN, fields: ["messages"] });
+  const system = async () => ((await api(cookie, "GET", "/api/home")).body as Home).system!;
+  assert.deepEqual([(await system()).silent, (await system()).tokenEnds], [null, new Date(meta.ends * 1000).toISOString()]);
+
+  // Switched off at Meta: noticed, and left off until someone wants it.
+  meta.apps = []; meta.calls.length = 0; meta.ends = 0;
+  await testAccounts(env, deps);
+  assert.match((await system()).silent!, /switched off at Meta/);
+  assert.equal((await system()).tokenEnds, null);
+  assert.equal((await api(cookie, "PUT", `/api/connections/${id}`, whatsapp({ name: "Renamed", token: "", appSecret: "" }))).status, 200);
+  assert.deepEqual([changed().length, (await details()).receives], [0, ""]);
+  assert.equal(((await api(cookie, "POST", `/api/connections/${id}/receive`)).body as ConnectionList).items[0]!.details.receives, "yes");
+  meta.subs[0]!.active = false;
+  await testAccounts(env, deps);
+  assert.equal((await details()).receives, "");
+});
+
+test("WhatsApp: another app on the account is not joined without asking, and an app that serves another program is never taken over", async () => {
+  meta.apps = [{ whatsapp_business_api_data: { id: "888", name: "Old provider" } }];
+  const id = await added(whatsapp());
+  assert.match((await details()).silent!, /Old provider already gets the messages/);
+  assert.equal(changed().length, 0);
+  await testAccounts(env, deps);
+  assert.match((await details()).silent!, /Old provider already gets/);
+  await api(cookie, "POST", `/api/connections/${id}/receive`);
+  assert.equal((await details()).receives, "yes");
+  assert.equal(meta.apps.length, 2);
+
+  const elsewhere = "https://other.example.com/hook/secret-part";
+  for (const change of [{ subs: [{ ...meta.subs[0]!, callback_url: elsewhere }] }, { subs: meta.subs, apps: [{ whatsapp_business_api_data: { id: "777" }, override_callback_uri: elsewhere }] }]) {
+    Object.assign(meta, change); meta.calls.length = 0;
+    await api(cookie, "POST", `/api/connections/${id}/receive`);
+    assert.match((await details()).silent!, /sends its messages to other\.example\.com\. Use an app of its own/);
+    assert.equal(changed().length, 0);
+  }
+});
+
+test("WhatsApp: when receiving cannot be switched on, sending works and the reason is shown", async () => {
+  meta.noSwitch = true;
+  const id = await added(whatsapp());
+  const c = (await list()).items[0]!;
+  assert.equal(c.state, "working");
+  assert.match(c.details.silent!, /must be configured using the App Dashboard/);
+  const settings = (await api(cookie, "GET", "/api/settings")).body as Settings;
+  assert.deepEqual([settings.meta.receives, settings.meta.connected], [false, true]);
+  assert.match(settings.meta.silent!, /App Dashboard/);
+  meta.noSwitch = false;
+  await api(cookie, "POST", `/api/connections/${id}/receive`);
+  assert.equal(((await api(cookie, "GET", "/api/settings")).body as Settings).meta.receives, true);
+
+  await api(cookie, "DELETE", `/api/connections/${id}`);
+  deps.siteUrl = "";
+  await added(whatsapp());
+  assert.match((await details()).silent!, /PUBLIC_URL/);
+  assert.equal((await api(cookie, "PUT", `/api/connections/${(await list()).items[0]!.id}`, whatsapp({ token: "", appSecret: "" }))).status, 200);
+  await api(cookie, "DELETE", `/api/connections/${(await list()).items[0]!.id}`);
+  await added(whatsapp({ appSecret: "" }));
+  assert.match((await details()).silent!, /Add the app secret/);
 });
 
 test("WhatsApp: another number stops running campaigns and forgets the files of the old one", async () => {

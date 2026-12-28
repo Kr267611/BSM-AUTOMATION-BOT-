@@ -5,8 +5,9 @@ import { HOOK_EVENTS, type Hook as HookRow, type HookEvent, type Settings, type 
 import { sheetIdFrom } from "../../../shared/flow.ts";
 import type { Env } from "../env.ts";
 import { HttpError, idOf, me, read, requireAccess } from "../http.ts";
-import { Hook, HookCall, SheetRow, WebhookLog, type HookFields } from "../models.ts";
+import { Connection, Hook, HookCall, SheetRow, WebhookLog, type HookFields } from "../models.ts";
 import { record } from "../services/activity.ts";
+import { metaAddress } from "../services/connections.ts";
 import type { Deps } from "../services/conversation.ts";
 import { hookUrlProblem, newSecret } from "../services/hooks.ts";
 import { retryRows, STUCK } from "../services/sheets.ts";
@@ -21,12 +22,17 @@ export function settingsRoutes(env: Env, deps: Deps) {
   router.get("/", async (req, res) => {
     const site = siteUrl(env) || `${req.protocol}://${req.host}`;
     let numberError: string | null = null;
-    const [number, waiting, failed, example] = await Promise.all([
+    const [number, waiting, failed, example, connection] = await Promise.all([
       deps.account?.health().catch((e: unknown) => { numberError = e instanceof Error ? e.message : "WhatsApp did not answer"; return null; }) ?? null,
       SheetRow.countDocuments({ status: "waiting" }), SheetRow.countDocuments({ status: "failed" }), SheetRow.findOne(STUCK).sort({ at: -1 }),
+      Connection.findOne({ kind: "whatsapp" }).lean(),
     ]);
     const settings: Settings = {
-      meta: { webhookUrl: `${site}/webhooks/meta`, verifyToken: env.META_VERIFY_TOKEN || null, sends: deps.sender.ready, receives: !!deps.appSecret, number, numberError },
+      meta: {
+        webhookUrl: metaAddress(site), verifyToken: env.META_VERIFY_TOKEN || null, sends: deps.sender.ready, number, numberError,
+        // Without a connection, only the server's own settings can be looked at.
+        receives: connection ? !!connection.details.receives : !!deps.appSecret && !!env.META_VERIFY_TOKEN, silent: connection?.details.silent || null, connected: !!connection,
+      },
       combot: { webhookUrl: env.COMBOT_WEBHOOK_SECRET ? `${site}/webhooks/combot/${env.COMBOT_WEBHOOK_SECRET}` : null },
       google: { email: deps.sheetsEmail ?? null },
       rows: { waiting, failed, error: example?.error ?? null },

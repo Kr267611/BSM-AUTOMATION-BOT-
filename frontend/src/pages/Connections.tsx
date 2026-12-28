@@ -22,13 +22,14 @@ export function ConnectionsPage() {
   const [testing, setTesting] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  async function test(c: ConnectionRow) {
+  async function ask(c: ConnectionRow, what: "test" | "receive") {
     setTesting(c.id);
     setDone(null);
     await run(async () => {
-      const list = await api<ConnectionList>("POST", `/connections/${c.id}/test`);
+      const list = await api<ConnectionList>("POST", `/connections/${c.id}/${what}`);
       setData(list);
-      if (list.items.find((x) => x.id === c.id)?.state === "working") setDone(`${c.name} works.`);
+      const now = list.items.find((x) => x.id === c.id);
+      if (what === "test" ? now?.state === "working" : now?.details.receives) setDone(what === "test" ? `${c.name} works.` : "Messages from parties come in now.");
     });
     setTesting(null);
   }
@@ -48,15 +49,19 @@ export function ConnectionsPage() {
             <tbody>
               {data.items.map((c) => (
                 <tr key={c.id}>
-                  <td><Account kind={c.kind} name={c.name}><About {...c} /></Account></td>
+                  <td>
+                    <Account kind={c.kind} name={c.name}><About {...c} /></Account>
+                    {c.details.silent && <div className="silent"><p className="wrap"><strong>Messages from parties do not come in.</strong> {c.details.silent}.</p>{change && c.details.appSecret && <Button disabled={testing !== null} onClick={() => ask(c, "receive")}>Switch on receiving</Button>}</div>}
+                  </td>
                   <td>
                     <p className="connection-state"><Thread on={c.state !== "failed"} colour={c.state === "working" ? COLOURS[c.kind] : "var(--thread-off)"} /><strong className={c.state === "working" ? "good" : c.state === "failed" ? "bad" : ""}>{testing === c.id ? "Testing" : STATES[c.state]}</strong></p>
                     {c.error && <p className="bad small wrap">{c.error}</p>}
                     {!c.error && c.testedAt && <p className="muted small">Tested {when(c.testedAt)}</p>}
+                    {!c.error && c.details.ends && <p className="muted small">Its token ends {when(c.details.ends)}</p>}
                   </td>
                   <td className="wide-only"><Uses {...c} /></td>
                   {change && <td className="actions"><div className="row tight">
-                    {(c.kind !== "key" || c.details.testUrl) && <Button disabled={testing !== null} aria-label={`Test ${c.name}`} onClick={() => test(c)}>Test</Button>}
+                    {(c.kind !== "key" || c.details.testUrl) && <Button disabled={testing !== null} aria-label={`Test ${c.name}`} onClick={() => ask(c, "test")}>Test</Button>}
                     <IconButton label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={16} /></IconButton>
                     <IconButton label={`Delete ${c.name}`} onClick={() => setRemoving(c)}><Trash2 size={16} /></IconButton>
                   </div></td>}
@@ -91,7 +96,7 @@ function Account({ kind, name, children }: { kind: ConnectionKind; name: string;
 function About({ kind, details }: ConnectionRow) {
   if (kind === "key") return details.site;
   if (kind === "google") return <>Share sheets with {details.email}</>;
-  return <>{[details.phone && phoneText(details.phone.replace(/\D/g, "")), details.business].filter(Boolean).join(", ")}{!details.receives && <><br />Cannot receive yet: add the app secret</>}</>;
+  return <>{[details.phone && phoneText(details.phone.replace(/\D/g, "")), details.business].filter(Boolean).join(", ")}</>;
 }
 
 const SHOWN = 3;

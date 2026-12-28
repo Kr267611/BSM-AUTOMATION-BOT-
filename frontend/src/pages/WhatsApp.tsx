@@ -18,7 +18,7 @@ export function WhatsAppPage() {
   if (!data) return <Loading />;
   const { meta, combot } = data;
   const n = meta.number;
-  const ready = meta.sends && meta.receives && !!meta.verifyToken;
+  const ready = meta.sends && meta.receives;
   return (
     <div className="page">
       <header className="page-head"><h1>WhatsApp number</h1>{meta.sends && <Button onClick={reload}><RefreshCw size={16} aria-hidden /> Check again</Button>}</header>
@@ -28,15 +28,22 @@ export function WhatsAppPage() {
           {([["Number", phoneText(n.phone.replace(/\D/g, ""))], ["Name", n.name], ["State", STATE[n.status] ?? n.status], ["Quality", QUALITY[n.quality] ?? n.quality], ["New parties a day", LIMIT[n.limit ?? ""] ?? n.limit]] as const)
             .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
-      ) : !meta.numberError && <div className="note"><span>No number is connected yet. Follow the steps below; its state and quality then show up here.</span></div>}
+      ) : !meta.numberError && <div className="note"><span>No number is connected yet. Follow the step below; its state and quality then show up here.</span></div>}
       <Service name="Connection to Meta" about="Receives what parties write and sends your replies." on={ready} colour={silk(1)}>
-        <ol className="steps">
-          {!(meta.sends && meta.receives) && <li>{meta.sends ? "Add the app secret" : "Add your WhatsApp account"} under <Link to="/connections">Connections</Link>.</li>}
-          {!meta.verifyToken && <li>Set <code>META_VERIFY_TOKEN</code> in the server's settings to any text, then restart it.</li>}
-          <li>In the Meta app, open WhatsApp, then Configuration. Use this as the callback URL:<CopyText text={meta.webhookUrl} label="Meta callback URL" /></li>
-          {meta.verifyToken && <li>Use this as the verify token:<CopyText text={meta.verifyToken} label="Meta verify token" /></li>}
-          <li>Subscribe to "messages".</li>
-        </ol>
+        <p>
+          {ready ? "Messages come in and go out. There is nothing left to do."
+            : meta.connected ? <>Messages from parties do not come in{meta.silent && <>: {meta.silent}</>}. Open <Link to="/connections">Connections</Link>.</>
+            : <>Add your WhatsApp account under <Link to="/connections">Connections</Link>. The app then sets up the rest at Meta by itself.</>}
+        </p>
+        <details className="by-hand" open={meta.connected && !ready || undefined}>
+          <summary>Set up receiving by hand</summary>
+          <ol className="steps">
+            {!meta.verifyToken && <li>Set <code>META_VERIFY_TOKEN</code> in the server's settings to any text, then restart it.</li>}
+            <li>In the Meta app, open WhatsApp, then Configuration. Use this as the callback URL:<CopyText text={meta.webhookUrl} label="Meta callback URL" /></li>
+            {meta.verifyToken && <li>Use this as the verify token:<CopyText text={meta.verifyToken} label="Meta verify token" /></li>}
+            <li>Subscribe to "messages".</li>
+          </ol>
+        </details>
       </Service>
       <Service name="Messages from com.bot" about="Passes on what reaches the number while com.bot still runs it." on={!!combot.webhookUrl} colour={silk(3)}>
         {combot.webhookUrl ? (

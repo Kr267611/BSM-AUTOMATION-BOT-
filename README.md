@@ -69,9 +69,11 @@ npm ci --include=dev && npm run build && npm start
 
 Run **one** copy of the server. It keeps the messages of each chat in order, which two copies cannot do together.
 
-After the first login, open **Automations**, then **Connections**, and add WhatsApp and Google Sheets. **Channels**, then
-**WhatsApp number** then shows the addresses to enter in the Meta app or in com.bot, and **Workspace**, then **Google Sheets**
-shows the email to share sheets with.
+After the first login, open **Automations**, then **Connections**, and add WhatsApp and Google Sheets. WhatsApp takes two keys
+from a Meta app of your own: an access token and the app secret. The app then finds the number, gives Meta its address
+(`META_VERIFY_TOKEN` must be set) and subscribes to the messages. It asks first when another app gets the messages of that
+account, and never changes a Meta app that already sends its messages elsewhere. **Channels**, then **WhatsApp number** has the
+steps to do the same by hand. **Workspace**, then **Google Sheets** shows the email to share sheets with.
 
 ## Keep in mind
 

@@ -289,6 +289,10 @@ tr.off .initials { filter: grayscale(1); }
 .steps { display: grid; gap: .9rem; padding-left: 1.3rem; }
 .steps li::marker { font-weight: 650; color: var(--muted); }
 .steps .copy { margin-top: .4rem; }
+.by-hand summary { cursor: pointer; color: var(--action); font-weight: 600; }
+.by-hand .steps { margin-top: .7rem; }
+.other-way { margin-left: -.6rem; }
+.silent { display: grid; justify-items: start; gap: .5rem; max-width: 34rem; margin-top: .7rem; padding: .7rem .9rem; border-radius: 6px; background: #fdf0d2; }
 .calls { border-radius: 10px; overflow: hidden; background: var(--white); }
 .calls li + li { border-top: 1px solid var(--line); }
 .calls summary { padding: .65rem 1.1rem; cursor: pointer; }

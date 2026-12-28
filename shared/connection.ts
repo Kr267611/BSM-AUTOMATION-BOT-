@@ -22,11 +22,16 @@ export type KeyPlace = keyof typeof KEY_PLACES;
 export type ConnectionState = "working" | "failed" | "untested";
 export type ConnectionRow = {
   id: string; kind: ConnectionKind; name: string;
-  /** What may be shown. The keys themselves never leave the server. */
+  /**
+   * What may be shown. The keys themselves never leave the server. For WhatsApp: `appSecret` says that one is saved, `receives` that
+   * messages from parties come in, `silent` why they do not, and `ends` when the token stops.
+   */
   details: Record<string, string>;
   state: ConnectionState; error: string | null; testedAt: string | null;
   usedBy: { id: string; name: string; kind: FlowKind; active: boolean }[];
 };
+/** A WhatsApp number that a token may use. */
+export type FoundNumber = { phoneNumberId: string; businessId: string; phone: string; name: string };
 /** `ready`: whether the server can lock keys away. `fromServer`: kinds that the server's own settings fill. */
 export type ConnectionList = { items: ConnectionRow[]; ready: boolean; fromServer: ConnectionKind[] };
 /** What a box needs to know to choose one. */

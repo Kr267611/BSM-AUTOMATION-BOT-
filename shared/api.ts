@@ -93,8 +93,8 @@ export type Home = {
   /** Work that waits for someone. Null: not for this person. */
   waiting: { chats: number; complaints: number | null };
   campaigns: { id: string; name: string; done: number; total: number }[];
-  /** Only for Admin and MIS. */
-  system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null; broken: { name: string; error: string }[] } | null;
+  /** Only for those who may see Connections. `silent`: why no messages come in. `tokenEnds`: when it is within a week. */
+  system: { liveBots: number; sendingReady: boolean; stuckRows: number; stuckReason: string | null; broken: { name: string; error: string }[]; silent: string | null; tokenEnds: string | null } | null;
 };
 
 /** One number for each day in India, the oldest first. */
@@ -139,7 +139,8 @@ export type WorkflowStats = {
 };
 
 export type Settings = {
-  meta: { webhookUrl: string; verifyToken: string | null; sends: boolean; receives: boolean; number: NumberHealth | null; numberError: string | null };
+  /** `connected`: with an account under Connections. `silent`: why its messages do not come in. */
+  meta: { webhookUrl: string; verifyToken: string | null; sends: boolean; receives: boolean; connected: boolean; silent: string | null; number: NumberHealth | null; numberError: string | null };
   combot: { webhookUrl: string | null };
   google: { email: string | null };
   rows: { waiting: number; failed: number; error: string | null };
