@@ -4,6 +4,7 @@ import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent,
 import type { ConnectionKind, ConnectionState } from "../../shared/connection.ts";
 import type { FieldKind, Filter } from "../../shared/contacts.ts";
 import { ENGAGEMENT, type Flow, type TriggerOn } from "../../shared/flow.ts";
+import type { N8nDrawing } from "../../shared/n8n.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "../../shared/template.ts";
 import type { State } from "./engine/run.ts";
 
@@ -72,6 +73,9 @@ const messageSchema = new Schema({
   userId: { type: id, ref: "User", default: null },
   campaignId: { type: id, ref: "Campaign", default: null },
   workflowId: { type: id, ref: "Workflow", default: null },
+  /** Set when n8n sent it. `ref`: n8n's own name for the message, so that it goes out only once. */
+  n8n: { type: Boolean, default: undefined },
+  ref: { type: String, default: undefined },
   /** What WhatsApp billed it as, and the price in rupees. Empty until WhatsApp says so. */
   billedAs: { type: String, default: null },
   cost: { type: Number, default: null },
@@ -82,7 +86,9 @@ const messageSchema = new Schema({
   at: { type: Date, required: true },
 });
 messageSchema.index({ waMessageId: 1 }, uniqueIfSet("waMessageId"));
+messageSchema.index({ ref: 1 }, uniqueIfSet("ref"));
 messageSchema.index({ contactId: 1, at: -1 });
+messageSchema.index({ n8n: 1, at: -1 }, { partialFilterExpression: { n8n: true } });
 messageSchema.index({ at: -1 });
 messageSchema.index({ campaignId: 1, contactId: 1 }, { partialFilterExpression: { campaignId: { $type: "objectId" } } });
 messageSchema.index({ workflowId: 1, at: -1 }, { partialFilterExpression: { workflowId: { $type: "objectId" } } });
@@ -318,9 +324,17 @@ const connectionSchema = new Schema<ConnectionFields>({
 export const Connection = mongoose.model<ConnectionFields>("Connection", connectionSchema);
 export type ConnectionDoc = HydratedDocument<ConnectionFields>;
 
-/** Another app that wants to hear about changes here. */
-export interface HookFields { name: string; url: string; secret: string; events: HookEvent[]; active: boolean }
-const hookSchema = new Schema<HookFields>({ name: { type: String, required: true, trim: true }, url: { type: String, required: true }, secret: { type: String, required: true }, events: { type: [String], default: [] }, active: { type: Boolean, default: true } }, { timestamps: true });
+/**
+ * Another app that wants to hear about changes here. `n8n`: the one that also sends through this app, with `secret` as its key. Its `url`
+ * is empty until n8n wants the answers, and `problem` says why it did not take the last one. `heardAt`: its last call, and `refused` why
+ * that call came to nothing.
+ */
+export interface HookFields { name: string; url: string; secret: string; events: HookEvent[]; active: boolean; n8n?: boolean; problem?: string | null; heardAt?: Date | null; refused?: string | null }
+const hookSchema = new Schema<HookFields>({
+  name: { type: String, required: true, trim: true }, url: { type: String, default: "" }, secret: { type: String, required: true }, events: { type: [String], default: [] }, active: { type: Boolean, default: true },
+  n8n: { type: Boolean, default: undefined }, problem: { type: String, default: undefined }, heardAt: { type: Date, default: undefined }, refused: { type: String, default: undefined },
+}, { timestamps: true });
+hookSchema.index({ n8n: 1 }, { unique: true, partialFilterExpression: { n8n: true } });
 export const Hook = mongoose.model<HookFields>("Hook", hookSchema);
 
 const hookCallSchema = new Schema({
@@ -331,3 +345,8 @@ hookCallSchema.index({ status: 1, nextTryAt: 1 });
 hookCallSchema.index({ hookId: 1, at: -1 });
 hookCallSchema.index({ at: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
 export const HookCall = mongoose.model("HookCall", hookCallSchema);
+
+/** A workflow of n8n from a file, for whoever has no key for n8n's API. The ID is n8n's. */
+export interface N8nFileFields { _id: string; drawing: N8nDrawing; at: Date }
+const n8nFileSchema = new Schema<N8nFileFields>({ _id: { type: String, required: true }, drawing: { type: Schema.Types.Mixed, required: true }, at: { type: Date, required: true } });
+export const N8nFile = mongoose.model<N8nFileFields>("N8nFile", n8nFileSchema);

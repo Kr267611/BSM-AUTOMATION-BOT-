@@ -1,8 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import express, { Router, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { Env } from "../env.ts";
 import { wordsFrom } from "../engine/incoming.ts";
+import { sameText } from "../http.ts";
 import { WebhookLog, Workflow } from "../models.ts";
 import type { Deps } from "../services/conversation.ts";
 import { addRuns } from "../services/runs.ts";
@@ -25,7 +25,7 @@ export function webhookRoutes(env: Env, deps: Deps) {
 
   router.get("/meta", (req, res) => {
     const { "hub.mode": mode, "hub.verify_token": token, "hub.challenge": challenge } = req.query;
-    if (mode !== "subscribe" || !same(token, env.META_VERIFY_TOKEN)) { res.sendStatus(403); return; }
+    if (mode !== "subscribe" || !sameText(token, env.META_VERIFY_TOKEN)) { res.sendStatus(403); return; }
     res.type("text/plain").send(String(challenge));
   });
 
@@ -36,7 +36,7 @@ export function webhookRoutes(env: Env, deps: Deps) {
   });
 
   router.all("/combot/:secret", async (req, res) => {
-    if (!same(req.params.secret, env.COMBOT_WEBHOOK_SECRET)) { res.sendStatus(404); return; }
+    if (!sameText(req.params.secret, env.COMBOT_WEBHOOK_SECRET)) { res.sendStatus(404); return; }
     if (req.method !== "POST") { res.sendStatus(200); return; }
     await accept("combot", parse(bytes(req.body)), res);
   });
@@ -67,10 +67,4 @@ function parse(body: Buffer): unknown {
   try { return JSON.parse(text); } catch { /* not JSON */ }
   const form = Object.fromEntries(new URLSearchParams(text));
   return /^[\w.[\]%-]+=/.test(text) ? form : text;
-}
-
-function same(given: unknown, secret: string): boolean {
-  if (!secret || typeof given !== "string") return false;
-  const [a, b] = [Buffer.from(given), Buffer.from(secret)];
-  return a.length === b.length && timingSafeEqual(a, b);
 }

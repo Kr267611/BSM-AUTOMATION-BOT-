@@ -158,12 +158,12 @@ export function Initials({ name }: { name: string }) {
   return <span className="initials" style={{ "--colour": silk(sum) } as CSSProperties} aria-hidden>{letters || <User size={18} />}</span>;
 }
 
-/** `rows`: for a text of several lines. */
-export function CopyText({ text, label, rows }: { text: string; label: string; rows?: number }) {
+/** `rows`: for a text of several lines. `secret`: shown as dots, and still copied. */
+export function CopyText({ text, label, rows, secret }: { text: string; label: string; rows?: number; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className={rows ? "copy copy-long" : "copy"}>
-      {rows ? <textarea readOnly rows={rows} wrap="off" value={text} aria-label={label} /> : <input readOnly value={text} aria-label={label} onFocus={(e) => e.target.select()} />}
+      {rows ? <textarea readOnly rows={rows} wrap="off" value={text} aria-label={label} /> : <input readOnly type={secret ? "password" : "text"} autoComplete="off" value={text} aria-label={label} onFocus={(e) => e.target.select()} />}
       <Button onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
         {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy"}
       </Button>

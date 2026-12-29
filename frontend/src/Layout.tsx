@@ -16,7 +16,7 @@ const partsFor = (me: Me, may: ReturnType<typeof useMay>): Part[] => [
     ["/campaigns", "Bulk campaigns", may("campaigns")], ["/replies", "Saved replies", may("templates")], ["/complaints", "Complaints", may("complaints")], ["/triggers", "Triggers", may("connections", "change")],
   ] },
   { name: "Chatbots", icon: Bot, pages: [["/bots", "Chatbots", may("bots")], ["/bots/analytics", "Analytics", may("bots")]] },
-  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/connections", "Connections", may("connections")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
+  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/n8n", "n8n", may("workflows")], ["/connections", "Connections", may("connections")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
   { name: "Workspace", icon: Settings2, pages: [["/team", "Team members", me.role === "Admin"], ["/team/roles", "Roles", me.role === "Admin"], ["/google", "Google Sheets", may("connections")], ["/activity", "Activity log", may("activity")]] },
 ];
 
@@ -26,7 +26,7 @@ export function Layout() {
   const { me, logOut } = useSession();
   const { pathname } = useLocation();
   const parts = partsFor(me, useMay()).map((p) => ({ ...p, pages: p.pages.filter((x) => x[2]) })).filter((p) => p.pages.length);
-  const inBuilder = /^\/(bots\/(?!analytics)|automations\/(?!analytics|runs))/.test(pathname);
+  const inBuilder = /^\/(bots\/(?!analytics)|automations\/(?!analytics|runs)|n8n\/)/.test(pathname);
   // "/contacts/import" belongs to "/contacts", but "/contacts/fields" is its own page: the longest path wins.
   const here = parts.flatMap((p) => p.pages.map(([path, name]) => ({ part: p.name, path, name })))
     .filter(({ path }) => pathname === path || (path !== "/" && pathname.startsWith(`${path}/`))).sort((a, b) => b.path.length - a.path.length)[0];

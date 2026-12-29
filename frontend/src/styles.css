@@ -107,7 +107,7 @@ p.tight { gap: .3rem .55rem; }
 .choice button[aria-pressed=true] { background: var(--mor); color: var(--white); }
 
 .field { display: grid; gap: .35rem; }
-.field > label, legend { font-weight: 600; }
+.field > :is(label, .label), legend { font-weight: 600; }
 .check { display: flex; gap: .55rem; align-items: baseline; }
 .check input { flex: none; width: 1.05rem; height: 1.05rem; translate: 0 2px; }
 .note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .75rem 1rem; border-radius: 6px; background: #fdf0d2; }
@@ -118,6 +118,7 @@ p.tight { gap: .3rem .55rem; }
 .stack { display: grid; gap: .6rem; }
 .stack:empty { display: none; }
 .empty { display: grid; justify-items: center; align-content: center; gap: .9rem; padding: 5rem 1.5rem; text-align: center; }
+.empty p { max-width: 42rem; text-wrap: balance; }
 .badge { display: inline-block; padding: .1rem .55rem; border-radius: 4px; background: #e3e9e8; font-size: .88rem; font-weight: 580; white-space: nowrap; }
 .badge-on { background: var(--good-wash); color: var(--good); }
 .badge-Hot { background: #ffe5d3; color: #96380a; }
@@ -287,6 +288,9 @@ tr.off .initials { filter: grayscale(1); }
 .uses { display: grid; gap: .15rem; }
 .service-how { display: grid; align-content: start; gap: .7rem; min-width: 0; }
 .steps { display: grid; gap: .9rem; padding-left: 1.3rem; }
+.hidden-key { display: flex; gap: .3rem; max-width: 50rem; }
+.hidden-key .copy { flex: 1; }
+.one-line { max-width: 34rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps li::marker { font-weight: 650; color: var(--muted); }
 .steps .copy { margin-top: .4rem; }
 .by-hand summary { cursor: pointer; color: var(--action); font-weight: 600; }
@@ -542,6 +546,27 @@ td .tags { margin: 0; }
 .react-flow__connection-path { stroke: var(--action); stroke-width: 3; fill: none; }
 .thread-cut { position: absolute; z-index: 1001; display: grid; place-items: center; width: 1.8rem; height: 1.8rem; padding: 0; border: 2px solid var(--white); border-radius: 50%; background: var(--bad); color: var(--white); pointer-events: all; }
 
+/* A workflow of n8n, to look at. Places are n8n's own, so its sizes stay. */
+.bar a.btn { text-decoration: none; }
+.n8n-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; }
+.n8n-box { position: relative; display: grid; place-items: center; width: 96px; border: 2px solid color-mix(in srgb, var(--colour) 55%, var(--white)); border-radius: 12px; background: var(--white); color: var(--colour); box-shadow: 0 3px 10px #0c3b431f; }
+.n8n-start { border-radius: 40px 12px 12px 40px; }
+.n8n-off { filter: grayscale(1); opacity: .6; }
+.n8n-box p { position: absolute; top: calc(100% + 8px); left: 50%; translate: -50%; display: grid; width: 190px; text-align: center; font-size: 15px; line-height: 1.25; color: var(--ink); }
+.n8n-box small { color: var(--muted); font-size: 13px; }
+.n8n-box .react-flow__handle { width: 11px; height: 11px; cursor: inherit; }
+.n8n-box .react-flow__handle.n8n-part { opacity: 0; }
+.n8n-box .react-flow__handle span { position: absolute; left: 14px; bottom: 7px; padding: 0 4px; border-radius: 3px; background: #ffffffe0; color: var(--muted); font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.n8n-box .react-flow__handle span.bad { color: var(--bad); }
+.n8n-note { padding: 14px 18px; border-radius: 10px; overflow: hidden; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.n8n-note h2 { margin-bottom: 4px; font-size: 21px; }
+.react-flow__node-note { pointer-events: none !important; }
+.react-flow__edge.n8n-line path { stroke: var(--thread-plain); stroke-width: 2.5; }
+.react-flow__edge.n8n-line-part path { stroke-dasharray: 6 5; }
+.n8n-runs { left: auto; right: 1rem; width: min(19rem, calc(100% - 2rem)); }
+.n8n-runs ul { display: grid; gap: .5rem; padding: .5rem; }
+.n8n-runs li { display: flex; align-items: center; gap: .7rem; }
+
 .panel { position: relative; width: 24rem; overflow-y: auto; background: var(--white); border-left: 1px solid var(--line); }
 .panel-close { position: absolute; top: .8rem; right: .8rem; }
 .box-form { display: grid; gap: 1.2rem; padding: 1.1rem 1.25rem 2.5rem; }
@@ -655,7 +680,7 @@ td .tags { margin: 0; }
   th, td { padding: .65rem .6rem; }
   th:first-child, td:first-child { padding-left: 1rem; }
   .scroll table { min-width: 44rem; }
-  .scroll :is(.bots, .connections) { min-width: 0; }
+  .scroll :is(.bots, .connections, .few) { min-width: 0; }
   .wide-only, .bots .swatch { display: none; }
   .day-plot { height: 9rem; }
   .week .cloth { height: 7.5rem; }
@@ -683,7 +708,8 @@ td .tags { margin: 0; }
   .composer-tools span { display: none; }
   .composer-tools .btn { margin-left: auto; }
   .chat-tools { padding-right: 0; }
-  .copy { flex-wrap: wrap; }
+  .copy, .hidden-key { flex-wrap: wrap; }
+  .hidden-key .copy { flex-basis: 100%; }
   .copy input:not([type=checkbox]) { flex: 1 1 100%; }
   .chats { grid-template-columns: minmax(0, 1fr); }
   .chats:not(.chats-open) .chat-view, .chats-open .chat-list { display: none; }
@@ -692,6 +718,8 @@ td .tags { margin: 0; }
   .bar { flex-wrap: wrap; justify-content: space-between; gap: .4rem .3rem; padding-right: .6rem; }
   .bar > a { flex: none; }
   .bot-name:not([type=checkbox]) { flex-basis: calc(100% - 6.6rem); margin-right: 3.3rem; }
+  .n8n-name { flex-basis: calc(100% - 6.6rem); margin-right: 3.3rem; }
+  .stage .react-flow__minimap { display: none; }
   .bar .btn { padding: .3rem .7rem; }
   .bar .btn[aria-pressed] svg { display: none; }
   .bar .btn-quiet { padding: .3rem .4rem; }

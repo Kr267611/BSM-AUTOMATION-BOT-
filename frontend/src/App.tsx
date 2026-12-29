@@ -16,6 +16,7 @@ import { GoogleSheetsPage } from "./pages/GoogleSheets.tsx";
 import { HomePage } from "./pages/Home.tsx";
 import { ImportPage } from "./pages/ImportContacts.tsx";
 import { LoginPage } from "./pages/Login.tsx";
+import { N8nPage } from "./pages/N8n.tsx";
 import { ActivityPage, CostsPage } from "./pages/Reports.tsx";
 import { FieldsPage, SegmentsPage } from "./pages/Segments.tsx";
 import { RolesPage, TeamPage } from "./pages/Team.tsx";
@@ -30,6 +31,7 @@ import { Session } from "./session.ts";
 import { Button, Loading } from "./ui.tsx";
 
 const Builder = lazy(() => import("./builder/Builder.tsx"));
+const N8nDrawing = lazy(() => import("./builder/N8nDrawing.tsx"));
 
 const router = createBrowserRouter([{
   element: <Layout />,
@@ -58,6 +60,8 @@ const router = createBrowserRouter([{
     { path: "/automations/runs", element: <RunsPage /> },
     { path: "/automations/:id", element: <Suspense fallback={<Loading />}><Builder kind="workflow" /></Suspense> },
     { path: "/connections", element: <ConnectionsPage /> },
+    { path: "/n8n", element: <N8nPage /> },
+    { path: "/n8n/:id", element: <Suspense fallback={<Loading />}><N8nDrawing /></Suspense> },
     { path: "/costs", element: <CostsPage /> },
     { path: "/activity", element: <ActivityPage /> },
     { path: "/whatsapp", element: <WhatsAppPage /> },

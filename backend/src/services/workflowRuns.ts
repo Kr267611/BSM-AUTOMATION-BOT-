@@ -196,7 +196,7 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
 
 /** WhatsApp keeps an uploaded file for 30 days and for one number, so many runs can share one upload. */
 const uploads = new Map<string, { waId: string; until: number }>();
-async function headerOnce(fileId: string, deps: Deps) {
+export async function headerOnce(fileId: string, deps: Deps) {
   const key = `${deps.phoneNumberId} ${fileId}`;
   const known = uploads.get(key);
   const now = deps.now().getTime();

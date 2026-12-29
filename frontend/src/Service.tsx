@@ -10,7 +10,8 @@ export function Thread({ on, colour }: { on: boolean; colour: string }) {
   );
 }
 
-export function Service({ name, about, on, colour, children }: { name: string; about: string; on: boolean; colour: string; children: ReactNode }) {
+/** `states`: what it says when it works, and when it does not. */
+export function Service({ name, about, on, states = ["Set up", "Not set up"], colour, children }: { name: string; about: string; on: boolean; states?: [string, string]; colour: string; children: ReactNode }) {
   return (
     <section className="service">
       <div className="service-about">
@@ -18,7 +19,7 @@ export function Service({ name, about, on, colour, children }: { name: string; a
         <p className="muted">{about}</p>
         <p className="service-state">
           <Thread on={on} colour={colour} />
-          <strong className={on ? "good" : ""}>{on ? "Set up" : "Not set up"}</strong>
+          <strong className={on ? "good" : ""}>{states[on ? 0 : 1]}</strong>
         </p>
       </div>
       <div className="service-how">{children}</div>

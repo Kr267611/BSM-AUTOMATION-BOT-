@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
@@ -71,6 +72,13 @@ export function read<T extends z.ZodType>(schema: T, value: unknown): z.infer<T>
   if (result.success) return result.data;
   const issue = result.error.issues[0]!;
   throw new HttpError(400, `${issue.path.join(".") || "Request"}: ${issue.message}`);
+}
+
+/** Compares a secret without telling by the time it takes how much of it was right. */
+export function sameText(given: unknown, secret: string): boolean {
+  if (!secret || typeof given !== "string") return false;
+  const [a, b] = [Buffer.from(given), Buffer.from(secret)];
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** A document ID from the address. Anything that is not one gives 404. */

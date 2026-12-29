@@ -13,7 +13,7 @@ import { fieldsOf, findOrCreateContact, isDuplicate, optOut, saveValue, touch, W
 import type { Answer, CallRequest } from "./callOut.ts";
 import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
-import { contactData, tell } from "./hooks.ts";
+import { contactData, leftToN8n, tell } from "./hooks.ts";
 import { sendText } from "./outbox.ts";
 import type { Lock } from "./lock.ts";
 import type { googleAccount, SheetsClient } from "./sheets.ts";
@@ -70,7 +70,7 @@ export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
     await touch(contact, e.said.text || "(photo, voice note or file)", e.at);
     await Contact.updateOne({ _id: contact._id }, { $inc: { unread: 1 } });
     await Message.updateOne({ _id: message._id }, { handled: true });
-    await tell("message.received", { kind: e.said.kind, text: e.said.text, contact: contactData(contact) });
+    await tell("message.received", { kind: e.said.kind, text: e.said.text, chat: `${deps.siteUrl ?? ""}/chats/${contact._id}`, contact: contactData(contact) });
   });
 }
 
@@ -117,6 +117,8 @@ async function answer(contact: ContactDoc, e: IncomingMessage, before: Date | nu
     await Session.deleteOne({ contactId: contact._id });
     current = null;
   }
+
+  if (e.said.kind === "button" && e.replyTo && await leftToN8n(e.replyTo)) return;
 
   const next = pickNext(bots, current, e.said, {
     firstOfDay: !before || indianDay(before) < indianDay(e.at),

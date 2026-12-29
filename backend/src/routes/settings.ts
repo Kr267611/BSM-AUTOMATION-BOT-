@@ -55,19 +55,21 @@ export function settingsRoutes(env: Env, deps: Deps) {
   });
   // They hold a secret key, so looking at them needs the right to change them.
   router.use("/hooks", requireAccess("connections", "change"));
-  router.get("/hooks", async (_req, res) => { res.json(await Promise.all((await Hook.find().sort({ createdAt: 1 }).lean()).map(hookRow))); });
+  /** The one of n8n has a page of its own. */
+  const TRIGGERS = { n8n: { $ne: true } };
+  router.get("/hooks", async (_req, res) => { res.json(await Promise.all((await Hook.find(TRIGGERS).sort({ createdAt: 1 }).lean()).map(hookRow))); });
   router.post("/hooks", async (req, res) => {
     const made = await Hook.create({ ...read(HookBody, req.body), secret: newSecret() });
     await record(me(res), `Connected the app ${made.name}`, "/triggers");
     res.status(201).json(await hookRow(made));
   });
   router.put("/hooks/:id", async (req, res) => {
-    const hook = await Hook.findByIdAndUpdate(idOf(req), read(HookBody, req.body), { returnDocument: "after" });
+    const hook = await Hook.findOneAndUpdate({ _id: idOf(req), ...TRIGGERS }, read(HookBody, req.body), { returnDocument: "after" });
     if (!hook) throw new HttpError(404, "Not found.");
     res.json(await hookRow(hook));
   });
   router.delete("/hooks/:id", async (req, res) => {
-    const hook = await Hook.findByIdAndDelete(idOf(req));
+    const hook = await Hook.findOneAndDelete({ _id: idOf(req), ...TRIGGERS });
     if (hook) await record(me(res), `Disconnected the app ${hook.name}`, "/triggers");
     res.json({});
   });

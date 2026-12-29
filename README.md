@@ -33,6 +33,9 @@ The menu has six parts, and each page shows its path at the top.
     is, and nothing is switched on
   - *Connections*: accounts in other programs, added once and then chosen in a box. WhatsApp, Google Sheets, and any program that
     takes a key. Each is tested when it is added, and its key is locked away: nobody can read it in the app again
+  - *n8n*: for a campaign that is planned in [n8n](https://n8n.io). n8n decides who gets which message; this app sends it, shows it
+    in Live chat, and passes the answer back. The page also draws the workflows of n8n, from a file or live with an API key.
+    They are changed in n8n only
   - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days after it ends, and can go on with a
     failed one where it stopped. *Analytics* counts runs and the messages that were delivered and read
 - **Workspace**: the team, what each role may see or change, Google Sheets, and who did what
@@ -85,6 +88,8 @@ steps to do the same by hand. **Workspace**, then **Google Sheets** shows the em
 - Only one system may answer a number. Before switching a bot on here, switch off the same bot in com.bot or elsewhere, or
   parties get two replies.
 - WhatsApp allows free text only within 24 hours of the party's last message. Bots answer inside that time by nature.
+- One campaign, one sender. If n8n runs a campaign, keep the workflows here that do the same switched off, or parties get
+  everything twice.
 - Whoever has the address of a workflow can start it. If it gets into the wrong hands, make a new one in its Start box.
 - `CONNECTIONS_KEY` locks the keys under Connections. If it changes or gets lost, they have to be entered again. The key of a
   program goes to that program's site only.
