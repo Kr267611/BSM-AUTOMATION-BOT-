@@ -6,7 +6,7 @@ import { addRuns } from "./runs.ts";
 import { nextStart } from "./workflows.ts";
 
 /** A start that is later than this is left out: nobody wants the morning's reminders at night. */
-const LATE_MS = 2 * 3600_000;
+export const LATE_MS = 2 * 3600_000;
 
 export async function startOnTime({ now }: Pick<Deps, "now">) {
   const at = now();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Bot, ChevronRight, ContactRound, KeyRound, LayoutDashboard, LogOut, Menu, RadioTower, Settings2, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, ChevronRight, ContactRound, KeyRound, LayoutDashboard, LogOut, Megaphone, Menu, RadioTower, Settings2, Workflow, type LucideIcon } from "lucide-react";
 import type { Me } from "../../shared/api.ts";
 import { PasswordDialog } from "./pages/PasswordDialog.tsx";
 import { useMay, useSession } from "./session.ts";
@@ -10,13 +10,14 @@ type Part = { name: string; icon: LucideIcon; pages: [path: string, name: string
 
 const partsFor = (me: Me, may: ReturnType<typeof useMay>): Part[] => [
   { name: "Dashboard", icon: LayoutDashboard, pages: [["/", "Dashboard", true]] },
+  { name: "Marketing", icon: Megaphone, pages: [["/marketing", "Marketing", may("campaigns")]] },
   { name: "Channels", icon: RadioTower, pages: [["/whatsapp", "WhatsApp number", may("connections")], ["/templates", "Templates", may("templates")], ["/costs", "Billing", may("costs")]] },
   { name: "CRM", icon: ContactRound, pages: [
     ["/chats", "Live chat", true], ["/contacts", "Contacts", may("contacts")], ["/contacts/fields", "Custom fields", may("contacts")], ["/contacts/segments", "Segments", may("contacts")],
     ["/campaigns", "Bulk campaigns", may("campaigns")], ["/replies", "Saved replies", may("templates")], ["/complaints", "Complaints", may("complaints")], ["/triggers", "Triggers", may("connections", "change")],
   ] },
   { name: "Chatbots", icon: Bot, pages: [["/bots", "Chatbots", may("bots")], ["/bots/analytics", "Analytics", may("bots")]] },
-  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/n8n", "n8n", may("workflows")], ["/connections", "Connections", may("connections")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
+  { name: "Automations", icon: Workflow, pages: [["/automations", "Workflows", may("workflows")], ["/connections", "Connections", may("connections")], ["/automations/analytics", "Analytics", may("workflows")], ["/automations/runs", "Run history", may("workflows")]] },
   { name: "Workspace", icon: Settings2, pages: [["/team", "Team members", me.role === "Admin"], ["/team/roles", "Roles", me.role === "Admin"], ["/google", "Google Sheets", may("connections")], ["/activity", "Activity log", may("activity")]] },
 ];
 
@@ -56,7 +57,7 @@ export function Layout() {
         <ul>
           {parts.map(({ name, icon: Icon, pages }) => (
             <li key={name}>
-              {name === "Dashboard" ? <NavLink to="/" end title={name}><Icon size={20} aria-hidden /><span>{name}</span></NavLink> : (
+              {pages.length === 1 && pages[0]![1] === name ? <NavLink to={pages[0]![0]} end title={name}><Icon size={20} aria-hidden /><span>{name}</span></NavLink> : (
                 <>
                   <button type="button" title={name} aria-expanded={unfolded === name} className={here?.part === name ? "here" : ""} onClick={() => choose(name)}><Icon size={20} aria-hidden /><span>{name}</span><ChevronRight size={17} aria-hidden /></button>
                   {unfolded === name && <ul>{pages.map(([path, page]) => <li key={path}><Link to={path} className={here?.path === path ? "active" : ""} aria-current={here?.path === path ? "page" : undefined}>{page}</Link></li>)}</ul>}

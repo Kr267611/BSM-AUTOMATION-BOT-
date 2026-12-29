@@ -1,15 +1,18 @@
 /** Excel and CSV files. The libraries load only when someone uses them. */
 
 /** The first sheet of a file as rows of text. */
-export async function readTable(file: File): Promise<string[][]> {
+export const readTable = async (file: File): Promise<string[][]> => (await readSheets(file))[0] ?? [];
+
+/** Every sheet of a file as rows of text. A CSV file has one. */
+export async function readSheets(file: File): Promise<string[][][]> {
   if (/\.xls$/i.test(file.name)) throw new Error("This is an old Excel file. Open it in Excel, save it as .xlsx or CSV, and choose that one.");
   if (/\.(csv|txt)$/i.test(file.name)) {
     const { default: Papa } = await import("papaparse");
-    return new Promise((done, failed) => Papa.parse<string[]>(file, { skipEmptyLines: "greedy", complete: (r) => done(r.data), error: failed }));
+    return new Promise((done, failed) => Papa.parse<string[]>(file, { skipEmptyLines: "greedy", complete: (r) => done([r.data]), error: failed }));
   }
-  const { readSheet } = await import("read-excel-file/browser");
-  const rows = await readSheet(file).catch(() => { throw new Error("This file cannot be read. Choose an Excel file (.xlsx) or a CSV file."); });
-  return rows.map((row) => row.map(cellText)).filter((row) => row.some(Boolean));
+  const { default: readExcel } = await import("read-excel-file/browser");
+  const sheets = await readExcel(file).catch(() => { throw new Error("This file cannot be read. Choose an Excel file (.xlsx) or a CSV file."); });
+  return sheets.map(({ data }) => data.map((row) => row.map(cellText)).filter((row) => row.some(Boolean)));
 }
 
 function cellText(value: unknown): string {

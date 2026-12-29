@@ -14,6 +14,7 @@ import type { Answer, CallRequest } from "./callOut.ts";
 import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
 import { contactData, leftToN8n, tell } from "./hooks.ts";
+import { noteAnswer, noteStatus } from "./marketing.ts";
 import { sendText } from "./outbox.ts";
 import type { Lock } from "./lock.ts";
 import type { googleAccount, SheetsClient } from "./sheets.ts";
@@ -54,6 +55,7 @@ export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
     // A voice note is no answer to "send a photo".
     const said = e.file && !e.file.mime.startsWith("audio/") ? { ...e.said, link: fileLink(String(message._id), deps) } : e.said;
     await noteReply(contact, e);
+    noteAnswer(contact, e);
     const before = contact.lastInboundAt ?? null;
     if (!before || e.at > before) contact.lastInboundAt = e.at;
     let replied = false;
@@ -197,6 +199,7 @@ export async function handleStatus(e: StatusUpdate) {
   const earlier = (Object.keys(RANK) as (keyof typeof RANK)[]).filter((s) => RANK[s] < RANK[e.status] && !(e.status === "failed" && s === "read"));
   const moved = await Message.findOneAndUpdate({ waMessageId: e.id, direction: "out", status: { $in: earlier } }, { status: e.status, error: e.error });
   if (moved?.campaignId) await Receiver.updateOne({ campaignId: moved.campaignId, contactId: moved.contactId }, { status: e.status, error: e.error });
+  if (moved?.marketing) await noteStatus(moved, e);
   // WhatsApp charges for messages that arrive.
   if (e.billing && (e.status === "delivered" || e.status === "read")) await Message.updateOne({ waMessageId: e.id, cost: null }, { billedAs: e.billing.kind, cost: await priceOf(e.billing) });
 }

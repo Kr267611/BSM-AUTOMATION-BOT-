@@ -4,6 +4,7 @@ import { COMPLAINT_STATUSES, type Audience, type CampaignStatus, type HookEvent,
 import type { ConnectionKind, ConnectionState } from "../../shared/connection.ts";
 import type { FieldKind, Filter } from "../../shared/contacts.ts";
 import { ENGAGEMENT, type Flow, type TriggerOn } from "../../shared/flow.ts";
+import { GROUPS, type Groups } from "../../shared/marketing.ts";
 import type { N8nDrawing } from "../../shared/n8n.ts";
 import type { Category, SlotValue, TemplateContent, TemplateStatus } from "../../shared/template.ts";
 import type { State } from "./engine/run.ts";
@@ -29,6 +30,20 @@ const userSchema = new Schema({
 export type UserDoc = HydratedDocument<InferSchemaType<typeof userSchema>>;
 export const User = mongoose.model("User", userSchema);
 
+/** A party in the marketing series. */
+const marketingSchema = new Schema({
+  /** They agreed to get messages. */
+  ok: { type: Boolean, default: false },
+  group: { type: String, enum: GROUPS, default: "none" }, greeting: { type: String, default: "" },
+  /** The templates that they got, and how many. */
+  got: { type: [id], default: [] }, sent: { type: Number, default: 0 },
+  /** The last try, and the last message that WhatsApp took. */
+  triedAt: { type: Date, default: null }, lastAt: { type: Date, default: null },
+  answer: { type: String, default: "" }, answeredAt: { type: Date, default: null },
+  /** `fails`: one after the other. */
+  problem: { type: String, default: null }, fails: { type: Number, default: 0 },
+}, { _id: false });
+
 /** Known by phone or by WhatsApp user ID: WhatsApp leaves the phone out for people who use a username. */
 const contactSchema = new Schema({
   phone: { type: String, default: null },
@@ -49,7 +64,10 @@ const contactSchema = new Schema({
   lastInboundAt: { type: Date, default: null },
   lastMessageAt: { type: Date, default: null },
   lastMessage: { type: String, default: "" },
+  /** Null for whoever is not in the marketing list. */
+  marketing: { type: marketingSchema, default: null },
 }, { timestamps: true });
+contactSchema.index({ "marketing.ok": 1 }, { partialFilterExpression: { "marketing.ok": { $exists: true } } });
 contactSchema.index({ phone: 1 }, uniqueIfSet("phone"));
 contactSchema.index({ waUserId: 1 }, uniqueIfSet("waUserId"));
 contactSchema.index({ lastMessageAt: -1 });
@@ -73,7 +91,8 @@ const messageSchema = new Schema({
   userId: { type: id, ref: "User", default: null },
   campaignId: { type: id, ref: "Campaign", default: null },
   workflowId: { type: id, ref: "Workflow", default: null },
-  /** Set when n8n sent it. `ref`: n8n's own name for the message, so that it goes out only once. */
+  /** Set when it is part of the marketing series, or when n8n sent it. `ref`: a name for the message, so that it goes out only once. */
+  marketing: { type: Boolean, default: undefined },
   n8n: { type: Boolean, default: undefined },
   ref: { type: String, default: undefined },
   /** What WhatsApp billed it as, and the price in rupees. Empty until WhatsApp says so. */
@@ -88,6 +107,7 @@ const messageSchema = new Schema({
 messageSchema.index({ waMessageId: 1 }, uniqueIfSet("waMessageId"));
 messageSchema.index({ ref: 1 }, uniqueIfSet("ref"));
 messageSchema.index({ contactId: 1, at: -1 });
+messageSchema.index({ marketing: 1, status: 1 }, { partialFilterExpression: { marketing: true } });
 messageSchema.index({ n8n: 1, at: -1 }, { partialFilterExpression: { n8n: true } });
 messageSchema.index({ at: -1 });
 messageSchema.index({ campaignId: 1, contactId: 1 }, { partialFilterExpression: { campaignId: { $type: "objectId" } } });
@@ -350,3 +370,14 @@ export const HookCall = mongoose.model("HookCall", hookCallSchema);
 export interface N8nFileFields { _id: string; drawing: N8nDrawing; at: Date }
 const n8nFileSchema = new Schema<N8nFileFields>({ _id: { type: String, required: true }, drawing: { type: Schema.Types.Mixed, required: true }, at: { type: Date, required: true } });
 export const N8nFile = mongoose.model<N8nFileFields>("N8nFile", n8nFileSchema);
+
+/** The marketing series. There is one. `runAt`: when the round that is going out now began. */
+export interface SeriesFields {
+  _id: string; active: boolean; days: number[]; at: string; perDay: number; groups: Groups;
+  nextAt: Date | null; runAt: Date | null; last: { at: Date; sent: number; failed: number } | null; problem: string | null;
+}
+const seriesSchema = new Schema<SeriesFields>({
+  _id: { type: String, required: true }, active: { type: Boolean, default: false }, days: { type: [Number], default: [2, 4] }, at: { type: String, default: "11:30" }, perDay: { type: Number, default: 50 },
+  groups: { type: Schema.Types.Mixed, required: true }, nextAt: { type: Date, default: null }, runAt: { type: Date, default: null }, last: { type: Schema.Types.Mixed, default: null }, problem: { type: String, default: null },
+}, { minimize: false });
+export const Series = mongoose.model<SeriesFields>("Series", seriesSchema);

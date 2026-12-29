@@ -2,7 +2,7 @@
 import type { TemplateRow } from "../../../shared/api.ts";
 import { MEDIA_HEADERS, slotsOf, templateProblems, type Category, type HeaderKind, type Slot, type SlotValue, type TemplateButton, type TemplateContent, type TemplateStatus, cleanValue } from "../../../shared/template.ts";
 import { HttpError } from "../http.ts";
-import { Campaign, Template, Workflow, type ContactDoc, type TemplateDoc, type TemplateFields } from "../models.ts";
+import { Campaign, Series, Template, Workflow, type ContactDoc, type TemplateDoc, type TemplateFields } from "../models.ts";
 import type { Account, MetaTemplate } from "../whatsapp/account.ts";
 import type { TemplateSend } from "../whatsapp/sender.ts";
 import { fieldsOf } from "./contacts.ts";
@@ -70,6 +70,8 @@ export async function deleteTemplate(template: TemplateDoc, account: Account | n
   if (used) throw new HttpError(409, `The campaign "${used.name}" still needs this template.`);
   const workflow = await Workflow.findOne({ active: true, "flow.boxes.data.templateId": String(template._id) });
   if (workflow) throw new HttpError(409, `The workflow "${workflow.name}" still needs this template.`);
+  const series = await Series.findOne({ active: true }).lean();
+  if (series && Object.values(series.groups).some((g) => g.order.includes(String(template._id)))) throw new HttpError(409, "Marketing still needs this template. Take it out there first.");
   if (template.metaId && template.status !== "Disabled") {
     try { await connected(account).removeTemplate(template.metaId, template.name); } catch (e) { throw e instanceof HttpError ? e : new HttpError(409, `Meta did not delete it. ${e instanceof Error ? e.message : ""}`); }
   }

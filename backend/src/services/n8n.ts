@@ -129,7 +129,7 @@ async function usable(name: string, language: string): Promise<TemplateDoc> {
   return template;
 }
 
-async function headerOf(template: TemplateDoc, deps: Deps) {
+export async function headerOf(template: TemplateDoc, deps: Deps) {
   if (!template.fileId || !MEDIA_HEADERS.includes(template.content.header.kind)) return null;
   try { return await headerOnce(String(template.fileId), deps); } catch (e) { throw new HttpError(409, `The picture or file could not be sent. ${e instanceof Error ? e.message : ""}`); }
 }

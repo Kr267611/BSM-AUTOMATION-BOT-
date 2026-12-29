@@ -16,6 +16,7 @@ import { GoogleSheetsPage } from "./pages/GoogleSheets.tsx";
 import { HomePage } from "./pages/Home.tsx";
 import { ImportPage } from "./pages/ImportContacts.tsx";
 import { LoginPage } from "./pages/Login.tsx";
+import { MarketingPage } from "./pages/Marketing.tsx";
 import { N8nPage } from "./pages/N8n.tsx";
 import { ActivityPage, CostsPage } from "./pages/Reports.tsx";
 import { FieldsPage, SegmentsPage } from "./pages/Segments.tsx";
@@ -38,6 +39,7 @@ const router = createBrowserRouter([{
   errorElement: <Crash />,
   children: [
     { path: "/", element: <HomePage /> },
+    { path: "/marketing", element: <MarketingPage /> },
     { path: "/chats/:id?", element: <ChatsPage /> },
     { path: "/contacts", element: <ContactsPage /> },
     { path: "/contacts/import", element: <ImportPage /> },

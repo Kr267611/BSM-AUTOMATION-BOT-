@@ -10,7 +10,7 @@ import type { Deps } from "./conversation.ts";
 export type Log = {
   text: string; kind?: "text" | "media" | "template"; options?: string[]; file?: { waId: string | null; fileId: Types.ObjectId | null; mime: string; name: string } | null;
   botId?: string; userId?: Types.ObjectId; campaignId?: Types.ObjectId; workflowId?: Types.ObjectId;
-  n8n?: true; ref?: string;
+  marketing?: true; n8n?: true; ref?: string;
 };
 
 /** A failure is kept on the message and returned, not thrown, so that the caller can carry on. */

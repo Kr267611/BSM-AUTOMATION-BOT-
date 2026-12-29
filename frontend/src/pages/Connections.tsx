@@ -77,6 +77,7 @@ export function ConnectionsPage() {
           </table>
         </div>
       )}
+      {data && <p className="muted small">If you plan campaigns in n8n, <Link to="/n8n">connect it here</Link>.</p>}
       {editing && <ConnectionDialog connection={editing === "new" ? null : editing} taken={data!.items.map((c) => c.kind)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setDone(null); void reload(); }} />}
       {removing && (
         <Confirm title={`Delete "${removing.name}"?`} action="Delete connection" keep="Keep it" danger onClose={() => setRemoving(null)} onYes={() => void run(async () => { setData(await api<ConnectionList>("DELETE", `/connections/${removing.id}`)); setDone(null); })}>

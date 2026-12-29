@@ -78,7 +78,7 @@ function OverviewPart() {
 function QuickLinks() {
   const may = useMay();
   const links = ([
-    ["/chats", "Answer chats", MessagesSquare, true], ["/contacts/import", "Import contacts", Upload, may("contacts", "change")], ["/campaigns/new", "New campaign", Megaphone, may("campaigns", "change")],
+    ["/marketing", "Marketing", Megaphone, may("campaigns")], ["/chats", "Answer chats", MessagesSquare, true], ["/contacts/import", "Import contacts", Upload, may("contacts", "change")],
     ["/templates/new", "New template", LayoutTemplate, may("templates", "change")], ["/bots", "Manage chatbots", Bot, may("bots")],
   ] as const).filter((l) => l[3]);
   return (

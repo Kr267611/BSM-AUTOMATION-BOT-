@@ -106,7 +106,7 @@ export function chatRoutes(deps: Deps) {
       complaints: complaints.map((c) => ({ id: String(c._id), no: c.no, status: c.status })),
       messages: messages.reverse().map((m) => ({
         id: String(m._id), direction: m.direction, kind: m.kind, text: m.text, options: m.options ?? [], status: m.status, error: m.error ?? null, at: m.at.toISOString(),
-        by: m.campaignId ? "Campaign" : m.n8n ? "n8n" : names.get(String(m.userId ?? m.botId ?? m.workflowId)) ?? null,
+        by: m.campaignId ? "Campaign" : m.marketing ? "Marketing" : m.n8n ? "n8n" : names.get(String(m.userId ?? m.botId ?? m.workflowId)) ?? null,
         file: m.file && (m.file.fileId || m.file.waId) ? { url: `/api/files/${m._id}`, mime: m.file.mime, name: m.file.name } : null,
       })),
     };

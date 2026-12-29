@@ -15,6 +15,7 @@ import { connectionRoutes } from "./routes/connections.ts";
 import { contactRoutes } from "./routes/contacts.ts";
 import { uploadRoutes } from "./routes/files.ts";
 import { homeRoutes } from "./routes/home.ts";
+import { marketingRoutes } from "./routes/marketing.ts";
 import { n8nCalls, n8nRoutes } from "./routes/n8n.ts";
 import { activityRoutes, costRoutes } from "./routes/reports.ts";
 import { setRoutes } from "./routes/sets.ts";
@@ -51,6 +52,7 @@ export function createApp({ env, deps }: { env: Env; deps: Deps }) {
   app.use("/api/complaints", complaintRoutes);
   app.use("/api/templates", templateRoutes(deps));
   app.use("/api/campaigns", campaignRoutes(deps));
+  app.use("/api/marketing", marketingRoutes(deps));
   app.use("/api/connections", connectionRoutes(env, deps));
   app.use("/api/n8n", n8nRoutes(deps));
   app.use("/api/costs", costRoutes);

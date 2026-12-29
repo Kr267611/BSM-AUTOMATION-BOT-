@@ -107,7 +107,7 @@ export async function headerFor(fileId: CampaignDoc["templateId"], waId: string 
   return { waId: waId ?? await deps.account!.upload(file), fileId, name: file.name, mime: file.mime };
 }
 
-export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: Record<string, string>, header: Header | null, by: Pick<Log, "campaignId" | "userId" | "workflowId" | "n8n" | "ref">, deps: Deps) {
+export async function sendTemplate(contact: ContactDoc, t: TemplateDoc, values: Record<string, string>, header: Header | null, by: Pick<Log, "campaignId" | "userId" | "workflowId" | "marketing" | "n8n" | "ref">, deps: Deps) {
   return sendOut(contact, { template: templateSend(t, values, header) }, { ...by, kind: "template", text: plainText(t.content, values), options: t.content.buttons.map((b) => b.text), file: header }, deps);
 }
 

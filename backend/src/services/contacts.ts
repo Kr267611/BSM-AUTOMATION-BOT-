@@ -46,6 +46,7 @@ async function merge(from: ContactDoc, into: ContactDoc) {
   await Receiver.deleteMany({ contactId: from._id });
   await Contact.deleteOne({ _id: from._id });
   if (from.optedOut) optOut(into, from.optedOutAt ?? new Date());
+  if (from.marketing && !into.marketing) into.marketing = from.marketing;
   if (from.lastInboundAt && (!into.lastInboundAt || from.lastInboundAt > into.lastInboundAt)) into.lastInboundAt = from.lastInboundAt;
 }
 

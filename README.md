@@ -5,9 +5,17 @@ parties on WhatsApp.
 
 **What it does**
 
-The menu has six parts, and each page shows its path at the top.
+The menu has seven parts, and each page shows its path at the top.
 
 - **Dashboard**: messages of today, new contacts by day, what campaigns reached, what parties tapped, and what waits for you
+- **Marketing**: a series of messages to old parties, all on one page
+  - One Excel file brings the parties and the messages. Known numbers are updated, never doubled
+  - Each party has a permission, a group and a status. Only parties with permission get messages, one a week at most, in the order
+    of their group
+  - One switch. Messages go out on the days and at the time you choose, up to a number of parties a day, or at once with *Send now*
+  - Whoever answers is marked Hot, gets no more of the series, and shows up in the list with the answer and a link to the chat. STOP
+    ends all offers
+  - WhatsApp is connected, and the messages are sent to Meta for approval, from the same page
 - **Channels**
   - *WhatsApp number*: its state and quality, how to connect it, and the latest calls
   - *Templates*: write them, send them to Meta for approval, and bring in the ones Meta already has
@@ -33,7 +41,7 @@ The menu has six parts, and each page shows its path at the top.
     is, and nothing is switched on
   - *Connections*: accounts in other programs, added once and then chosen in a box. WhatsApp, Google Sheets, and any program that
     takes a key. Each is tested when it is added, and its key is locked away: nobody can read it in the app again
-  - *n8n*: for a campaign that is planned in [n8n](https://n8n.io). n8n decides who gets which message; this app sends it, shows it
+  - *n8n* (a link at the end of *Connections*): for a campaign that is planned in [n8n](https://n8n.io). n8n decides who gets which message; this app sends it, shows it
     in Live chat, and passes the answer back. The page also draws the workflows of n8n, from a file or live with an API key.
     They are changed in n8n only
   - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days after it ends, and can go on with a
@@ -88,7 +96,7 @@ steps to do the same by hand. **Workspace**, then **Google Sheets** shows the em
 - Only one system may answer a number. Before switching a bot on here, switch off the same bot in com.bot or elsewhere, or
   parties get two replies.
 - WhatsApp allows free text only within 24 hours of the party's last message. Bots answer inside that time by nature.
-- One campaign, one sender. If n8n runs a campaign, keep the workflows here that do the same switched off, or parties get
+- One campaign, one sender. If *Marketing* or n8n runs a campaign, keep the workflows here that do the same switched off, or parties get
   everything twice.
 - Whoever has the address of a workflow can start it. If it gets into the wrong hands, make a new one in its Start box.
 - `CONNECTIONS_KEY` locks the keys under Connections. If it changes or gets lost, they have to be entered again. The key of a
