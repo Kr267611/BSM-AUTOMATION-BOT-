@@ -67,7 +67,7 @@ The canvas moved from Part 2 to Part 1: the button replies need an editor anyway
 ## Rules
 
 - Free text goes out only within 24 hours of the party's last message. Older webhook deliveries are logged, not answered.
-- "STOP", "Stop promotions" or Engagement = Stop marks the contact as opted out. Marketing sends must check this.
+- "STOP", "Stop promotions", "Not interested" or Engagement = Stop marks the contact as opted out. Marketing sends must check this.
 - A bot with errors cannot be switched on, and a live bot cannot be saved with errors. Text in `[[double brackets]]`
   counts as a blank still to fill.
 - Two live bots cannot share the same exact words.

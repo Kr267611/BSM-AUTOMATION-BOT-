@@ -226,6 +226,12 @@ test("a tap on a button of a message from n8n is left to n8n, and other taps to 
   assert.equal((await Contact.findOne({ phone: PHONE }))!.optedOut, true);
   assert.equal(world.sent.length, 2);
 
+  // So is the button for it on a marketing message, and n8n hears that too.
+  await Contact.updateOne({ phone: PHONE }, { optedOut: false, optedOutAt: null, engagement: null });
+  await taps("Not interested", id);
+  assert.deepEqual((await heard()).map((c) => [c.body.data.text, c.body.data.contact.noOffers]), [["Stop promotions", true], ["Not interested", true]]);
+  assert.equal((await Contact.findOne({ phone: PHONE }))!.engagement, "Stop");
+
   // A tap on something that n8n did not send.
   await Contact.updateOne({ phone: "919800000003" }, { lastInboundAt: null });
   await party({ type: "button", button: { text: "Yes" }, context: { id: "someone else's" } }, "919800000003");

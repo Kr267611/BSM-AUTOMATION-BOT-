@@ -42,8 +42,8 @@ export interface Deps {
   phoneNumberId?: string;
 }
 
-/** "Stop promotions" is the text of WhatsApp's own opt-out button. */
-const STOP_WORDS = ["stop", "stop promotions", "unsubscribe"];
+/** "Stop promotions" is the text of WhatsApp's own opt-out button, "Not interested" the one on our marketing messages. */
+const STOP_WORDS = ["stop", "stop promotions", "unsubscribe", "not interested"];
 
 export function handleMessage(e: IncomingMessage, deps: Deps): Promise<void> {
   return inOrder(e.waUserId ?? e.phone ?? e.id, async () => {
