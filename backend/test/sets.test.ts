@@ -42,6 +42,12 @@ test("a set brings everything along, puts IDs in place of names, and switches no
   assert.equal((await api(cookie, "POST", `/api/workflows/${w._id}/active`, { active: true })).status, 200);
 });
 
+test("the list names the templates of a workflow in the order of its boxes", async () => {
+  const two = flow([box("start", "trigger", { on: "time", when: newSchedule() }), box("one", "template", { templateId: "week_1" }), box("two", "template", { templateId: "week_2" })], "start>one", "one>two");
+  await add(set({ workflows: [{ name: "Weekly", flow: two }] }));
+  assert.deepEqual((await api(cookie, "GET", "/api/workflows")).body[0].templates, ["week_1", "week_2"]);
+});
+
 test("adding a set again keeps what is there, and brings back only what is gone", async () => {
   await add(set());
   await Template.updateOne({ name: "week_1" }, { "content.body": "Changed" });

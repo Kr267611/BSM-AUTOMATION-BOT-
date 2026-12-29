@@ -30,10 +30,10 @@ export async function workflowRows(): Promise<WorkflowRow[]> {
   const lastOf = new Map(last.map((l) => [String(l._id), l.run]));
   return workflows.map((w) => {
     const run = lastOf.get(String(w._id));
-    const sent = new Set(w.flow.boxes.flatMap((b) => (b.type === "template" ? [b.data.templateId] : [])));
+    const sent = new Set(w.flow.boxes.toSorted((a, b) => a.no - b.no).flatMap((b) => (b.type === "template" ? [b.data.templateId] : [])));
     return {
       id: String(w._id), name: w.name, active: w.active, on: w.on, uses: [...new Set(w.flow.boxes.map((b) => b.type))].filter((t) => t !== "trigger"),
-      branches: Math.max(1, ...w.flow.boxes.map((b) => (b.type === "check" ? b.data.rules.length : 1))), templates: all[0].filter((t) => sent.has(t.id)).map((t) => t.name),
+      branches: Math.max(1, ...w.flow.boxes.map((b) => (b.type === "check" ? b.data.rules.length : 1))), templates: [...sent].flatMap((id) => all[0].find((t) => t.id === id)?.name ?? []),
       errors: errorsIn(w.flow, all).length, updatedAt: w.updatedAt.toISOString(), lastRun: run ? { at: run.at.toISOString(), status: run.status, error: run.error } : null,
       when: (w.on === "time" && triggerOf(w.flow).when) || null, nextAt: w.nextAt?.toISOString() ?? null,
     };
