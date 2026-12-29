@@ -22,11 +22,13 @@ type Words<T> = {
   sample: (row: T) => ReactNode;
   column?: { name: string; cell: (row: T) => ReactNode };
   starts: [value: string, name: string, about: string][];
+  /** One more way to add some, beside the main button. */
+  more?: (reload: () => Promise<unknown>) => ReactNode;
 };
 
 /** All bots, or all workflows: switch them on, open them, copy them, make new ones. */
 export function FlowPage<T extends Row>(words: Words<T>) {
-  const { kind, title, add, about, ifDeleted, search, column } = words;
+  const { kind, title, add, about, ifDeleted, search, column, more } = words;
   const { noun, path, api: at, area } = KINDS[kind];
   const change = useMay()(area, "change");
   const { data, error, reload } = useLoad(useCallback(() => api<T[]>("GET", at), [at]));
@@ -47,7 +49,7 @@ export function FlowPage<T extends Row>(words: Words<T>) {
   }
   return (
     <div className="page">
-      <header className="page-head"><h1>{title}</h1>{change && <Button look="main" onClick={() => setAdding(true)}><Plus size={17} aria-hidden /> {add}</Button>}</header>
+      <header className="page-head"><h1>{title}</h1>{change && <div className="row">{more?.(reload)}<Button look="main" onClick={() => setAdding(true)}><Plus size={17} aria-hidden /> {add}</Button></div>}</header>
       {problem && <div className="note note-error" role="alert"><span>{problem.text}</span>{problem.id && <Link to={`${path}/${problem.id}`}>Open the {noun}</Link>}</div>}
       {error && <ErrorNote retry={reload}>{error}</ErrorNote>}
       {!data ? !error && <Loading /> : data.length === 0 ? (

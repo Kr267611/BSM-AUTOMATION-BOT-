@@ -5,7 +5,7 @@ import type { ContactList, ContactPage, ContactRow, ContactSetup, ImportResult, 
 import { fieldValue, keyFrom, OWN_FIELDS, phoneFrom, type FieldDef, type Filter } from "../../../shared/contacts.ts";
 import { BUILT_IN_WORDS, NAME } from "../../../shared/flow.ts";
 import { HttpError, idOf, me, read, requireAccess, seesAll } from "../http.ts";
-import { Alert, Contact, Field, Message, Receiver, Segment, Session, User, type ContactDoc, type ContactFields } from "../models.ts";
+import { Alert, Contact, Field, Message, Receiver, Segment, Session, User, Workflow, type ContactDoc, type ContactFields } from "../models.ts";
 import { record } from "../services/activity.ts";
 import { containing, customFields, queryOf } from "../services/audience.ts";
 import { isDuplicate, optOut, setField } from "../services/contacts.ts";
@@ -47,7 +47,7 @@ const Tags = z.array(z.string().trim().min(1).max(40)).max(30);
 const Id = z.string().regex(/^[a-f0-9]{24}$/);
 export const FilterSchema: z.ZodType<Filter> = z.object({
   match: z.enum(["all", "any"]),
-  rules: z.array(z.object({ field: z.string().max(60), op: z.enum(["is", "isNot", "has", "empty", "filled", "atLeast", "atMost", "within", "before"]), value: z.string().max(200) })).max(20),
+  rules: z.array(z.object({ field: z.string().max(60), op: z.enum(["is", "isNot", "has", "empty", "filled", "atLeast", "atMost", "within", "notWithin", "before"]), value: z.string().max(200) })).max(20),
 });
 
 /** Puts checked values on a contact. An opt-out stays: only `allowOffers` lifts it. */
@@ -191,17 +191,22 @@ contactRoutes.post("/import", async (req, res) => {
   res.json(result);
 });
 
-const FieldBody = z.object({ label: z.string().trim().min(1, "write the field's name").max(40), kind: z.enum(["text", "number", "date", "choice"]), choices: z.array(z.string().trim().min(1).max(60)).max(50).default([]) })
+export const FieldBody = z.object({ label: z.string().trim().min(1, "write the field's name").max(40), kind: z.enum(["text", "number", "date", "choice"]), choices: z.array(z.string().trim().min(1).max(60)).max(50).default([]) })
   .refine((f) => f.kind !== "choice" || f.choices.length > 0, { path: ["choices"], message: "write at least one choice" });
 
-contactRoutes.post("/fields", async (req, res) => {
-  const body = read(FieldBody, req.body);
+/** The field with the key that its name gives. */
+export function fieldFrom(body: z.infer<typeof FieldBody>): FieldDef {
   const key = keyFrom(body.label);
   if (!NAME.test(key)) throw new HttpError(422, "Write the field's name with English letters.");
   if (BUILT_IN_WORDS.includes(key)) throw new HttpError(409, `"${body.label}" is there already.`);
-  try { await Field.create({ ...body, key }); } catch (e) { throw isDuplicate(e) ? new HttpError(409, `There is already a field "${body.label}".`) : e; }
+  return { ...body, key };
+}
+
+contactRoutes.post("/fields", async (req, res) => {
+  const body = fieldFrom(read(FieldBody, req.body));
+  try { await Field.create(body); } catch (e) { throw isDuplicate(e) ? new HttpError(409, `There is already a field "${body.label}".`) : e; }
   await record(me(res), `Added the contact field ${body.label}`, "/contacts/fields");
-  res.status(201).json({ key, ...body } satisfies FieldDef);
+  res.status(201).json(body satisfies FieldDef);
 });
 
 contactRoutes.delete("/fields/:key", async (req, res) => {
@@ -213,7 +218,7 @@ contactRoutes.delete("/fields/:key", async (req, res) => {
   res.json({});
 });
 
-const SegmentBody = z.object({ name: z.string().trim().min(1, "give the segment a name").max(80), filter: FilterSchema });
+export const SegmentBody = z.object({ name: z.string().trim().min(1, "give the segment a name").max(80), filter: FilterSchema });
 
 contactRoutes.post("/segments/count", requireAccess("contacts", "see"), async (req, res) => {
   const { filter } = read(z.object({ filter: FilterSchema }), req.body);
@@ -235,6 +240,8 @@ contactRoutes.put("/segments/:id", async (req, res) => {
 });
 
 contactRoutes.delete("/segments/:id", async (req, res) => {
+  const used = await Workflow.findOne({ active: true, "flow.boxes.data.segmentId": idOf(req) }).lean();
+  if (used) throw new HttpError(409, `The workflow "${used.name}" still needs this segment.`);
   await Segment.deleteOne({ _id: idOf(req) });
   res.json({});
 });

@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 import type { Edge, Node } from "@xyflow/react";
 import { isStart, newBoxData, outputsOf, type Box, type BoxType, type Flow, type Problem } from "../../../shared/flow.ts";
+import type { SegmentName } from "../../../shared/contacts.ts";
 import type { PersonName, TemplateRow } from "../../../shared/api.ts";
 
 export type BoxNode = Node<{ box: Box }, "box">;
@@ -56,6 +57,7 @@ export interface CanvasTools {
   marked: ReadonlySet<string>;
   people: PersonName[];
   templates: TemplateRow[];
+  segments: SegmentName[];
   titleOf: (id: string) => string | null;
   connected: Set<string>;
   /** The colour of the thread that runs through each box. */

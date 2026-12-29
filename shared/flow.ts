@@ -1,6 +1,7 @@
 /** The drawing of a bot or a workflow: its boxes, its lines, and the checks it must pass before it can go live. Used by the server and the web app. */
 import { HOOK_EVENTS, type HookEvent } from "./api.ts";
 import { siteOf, type ConnectionName } from "./connection.ts";
+import type { SegmentName } from "./contacts.ts";
 import { CLOCK, type Schedule } from "./schedule.ts";
 import { MEDIA_HEADERS, slotsOf, type TemplateContent, type TemplateStatus } from "./template.ts";
 import { columnWords, normalise } from "./words.ts";
@@ -45,6 +46,8 @@ export interface BoxData {
   template: { templateId: string; to: string; values: Record<string, string>; fileId: string | null };
   /** `at`: the time of that day, such as "10:00", or empty for the very moment. Minutes and hours do not use it. */
   wait: { how: "for" | "until"; amount: number; unit: TimeUnit; until: string; at: string };
+  /** Starts a run for every party of a segment. `max`: how many at a time. `gap`: days in which a party is not taken again. */
+  people: { segmentId: string; max: number; gap: number };
   /** Reads a tab. "each" starts a run for every row that fits; "first" goes on with one row. `party`: the text that holds the number of a row's party. */
   read: { link: string; tab: string; take: "each" | "first"; columns: string[]; where: Condition[]; party: string };
   /** Calls another program. `connectionId`: whose key goes with it; empty or absent for none. `fields`: what is sent. `keep`: what to take out of the answer. */
@@ -64,7 +67,7 @@ export type Box = {
 export type Line = { id: string; source: string; sourceHandle: string; target: string };
 export type Flow = { boxes: Box[]; lines: Line[] };
 /** What the checks need to know about a template. */
-export type TemplateInfo = { id: string; name: string; status: TemplateStatus; unsupported: string | null; content: TemplateContent };
+export type TemplateInfo = { id: string; name: string; status: TemplateStatus; unsupported: string | null; content: TemplateContent; /** The sample for its heading, which goes out when a box has no file of its own. */ fileId?: string | null };
 export type Problem = { boxId?: string; level: "error" | "warning"; text: string };
 
 export const BOX_NAMES: Record<BoxType, string> = {
@@ -83,6 +86,7 @@ export const BOX_NAMES: Record<BoxType, string> = {
   date: "Change date",
   template: "Send template",
   wait: "Wait",
+  people: "Choose parties",
   read: "Read Google Sheet",
   call: "Call another program",
 };
@@ -92,7 +96,7 @@ export type FlowKind = "bot" | "workflow";
 /** The boxes that can be added to each, in the order of the menu. */
 export const BOXES_FOR: Record<FlowKind, BoxType[]> = {
   bot: ["message", "question", "check", "save", "sheet", "counter", "alert", "handover", "complaint", "goto"],
-  workflow: ["check", "template", "wait", "read", "sheet", "call", "date", "alert", "save", "counter", "goto"],
+  workflow: ["people", "check", "template", "wait", "read", "sheet", "call", "date", "alert", "save", "counter", "goto"],
 };
 export const kindOf = (flow: Flow): FlowKind => (flow.boxes.some((b) => b.type === "trigger") ? "workflow" : "bot");
 export const isStart = (box: Box) => box.type === "start" || box.type === "trigger";
@@ -107,6 +111,8 @@ export const LIMITS = {
   listLabel: 24,
 } as const;
 
+/** So many runs can one box start at a time. */
+export const MAX_RUNS = 2000;
 export const ENGAGEMENT = ["Hot", "Warm", "Cold", "Stop"] as const;
 
 /** Words that can be used as {{word}} without filling them. Only a bot has a {{message}}. */
@@ -138,6 +144,7 @@ export function newBoxData<T extends BoxType>(type: T): BoxData[T] {
     date: { value: "{{date}}", way: "after", amount: 1, unit: "days", style: "day", saveAs: "" },
     template: { templateId: "", to: "", values: {}, fileId: null },
     wait: { how: "for", amount: 1, unit: "days", until: "", at: "" },
+    people: { segmentId: "", max: 200, gap: 6 },
     read: { link: "", tab: "", take: "each", columns: [], where: [], party: "" },
     call: { method: "GET", url: "", headers: [], fields: [], keep: [] },
   };
@@ -164,6 +171,8 @@ export function outputsOf(box: Box): { id: string; label: string }[] {
       return [{ id: "next", label: box.data.on === "webhook" ? "Data comes in" : box.data.on === "time" ? "It is time" : HOOK_EVENTS[box.data.on] }];
     case "template":
       return [{ id: "next", label: "Sent" }, { id: "failed", label: "Not sent" }];
+    case "people":
+      return [{ id: "next", label: "For each party" }, { id: "none", label: "Nobody" }];
     case "read":
       return box.data.take === "each" ? [{ id: "next", label: "For each row" }, { id: "none", label: "No row fits" }] : [{ id: "next", label: "Found" }, { id: "none", label: "Not found" }];
     case "call":
@@ -201,8 +210,8 @@ export function boxTitle(box: Box): string {
   return `${box.no}. ${BOX_NAMES[box.type]}`;
 }
 
-/** What is wrong with a drawing. An error stops it from going live; a warning does not. `templates`: those that a workflow can send. */
-export function validateFlow(flow: Flow, templates: TemplateInfo[] = [], connections: ConnectionName[] = []): Problem[] {
+/** What is wrong with a drawing. An error stops it from going live; a warning does not. The rest is what the boxes of a workflow can use. */
+export function validateFlow(flow: Flow, templates: TemplateInfo[] = [], connections: ConnectionName[] = [], segments: SegmentName[] = []): Problem[] {
   const problems: Problem[] = [];
   const kind = kindOf(flow);
   const starts = flow.boxes.filter(isStart);
@@ -210,25 +219,25 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = [], connect
 
   for (const box of flow.boxes) {
     if (!isStart(box) && !BOXES_FOR[kind].includes(box.type)) problems.push({ boxId: box.id, level: "error", text: `This box does not work in a ${kind}. Remove it.` });
-    else for (const text of boxErrors(box, flow, templates, connections)) problems.push({ boxId: box.id, level: "error", text });
+    else for (const text of boxErrors(box, flow, templates, connections, segments)) problems.push({ boxId: box.id, level: "error", text });
   }
   const looping = loopWithoutQuestion(flow);
   if (looping) {
     problems.push({ boxId: looping, level: "error", text: `From here the boxes go round and never stop. ${kind === "bot" ? "Put a question in the loop, or remove" : "Remove"} the line back.` });
   }
 
-  // Boxes that run once for each row of a sheet, and those among them that know the row's party.
+  // Boxes that run once for each row or party, and those among them that know the party.
   const perRow = new Set<string>(), withParty = new Set<string>();
   for (const box of flow.boxes) {
-    if (box.type !== "read" || box.data.take !== "each") continue;
+    if (!startsRuns(box)) continue;
     const after = reachable(flow, flow.lines.find((l) => l.source === box.id && l.sourceHandle === "next")?.target);
-    for (const id of after) { perRow.add(id); if (box.data.party.trim()) withParty.add(id); }
+    for (const id of after) { perRow.add(id); if (box.type === "people" || box.data.party.trim()) withParty.add(id); }
   }
   const start = starts[0]?.type === "trigger" ? starts[0] : null;
   for (const box of flow.boxes) {
-    if (box.type === "read" && box.data.take === "each" && perRow.has(box.id)) problems.push({ boxId: box.id, level: "error", text: "A box before this one already starts a run for each row. Take one row here." });
+    if (startsRuns(box) && perRow.has(box.id)) problems.push({ boxId: box.id, level: "error", text: `A box before this one already starts a run for each row or party. ${box.type === "read" ? "Take one row here." : "Remove this box."}` });
     if (!start || !needsParty(box) || withParty.has(box.id)) continue;
-    if (start.data.on === "time") problems.push({ boxId: box.id, level: "error", text: `No party is known here. Read a Google Sheet before it, and say which column has the party's number${box.type === "template" ? ". Or send to another number" : ""}.` });
+    if (start.data.on === "time") problems.push({ boxId: box.id, level: "error", text: `No party is known here. Put "${BOX_NAMES.people}" before it, or read a Google Sheet and say which column has the party's number${box.type === "template" ? ". Or send to another number" : ""}.` });
     if (start.data.on === "webhook" && !start.data.party.trim() && !problems.some((p) => p.text === NO_PARTY)) problems.push({ boxId: start.id, level: "error", text: NO_PARTY });
   }
 
@@ -242,9 +251,11 @@ export function validateFlow(flow: Flow, templates: TemplateInfo[] = [], connect
   return problems;
 }
 
+/** The boxes after it run many times, each time on their own. */
+const startsRuns = (box: Box): box is Extract<Box, { type: "people" } | { type: "read" }> => box.type === "people" || (box.type === "read" && box.data.take === "each");
 const NO_PARTY = "Say which field has the party's number.";
 
-function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[], connections: ConnectionName[]): string[] {
+function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[], connections: ConnectionName[], segments: SegmentName[]): string[] {
   const out: string[] = [];
   const connected = (output: string) =>
     flow.lines.some((l) => l.source === box.id && l.sourceHandle === output && flow.boxes.some((b) => b.id === l.target));
@@ -366,7 +377,7 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[], connections:
       if (template.status !== "Approved") out.push(`Meta has not approved "${template.name}", or has stopped it.`);
       if (template.unsupported) out.push(template.unsupported);
       for (const slot of slotsOf(template.content)) out.push(...textErrors(values[slot.key] ?? "", LIMITS.textWithOptions, `Say what goes into {{${slot.name}}}.`));
-      if (MEDIA_HEADERS.includes(template.content.header.kind) && !fileId) out.push("Add the picture or file for the heading.");
+      if (MEDIA_HEADERS.includes(template.content.header.kind) && !fileId && !template.fileId) out.push("Add the picture or file for the heading.");
       break;
     }
     case "wait": {
@@ -374,6 +385,13 @@ function boxErrors(box: Box, flow: Flow, templates: TemplateInfo[], connections:
       if (how === "for" && !(Number.isInteger(amount) && amount >= 1 && amount <= 1000)) out.push("Write how long to wait, as a whole number up to 1000.");
       if (how === "until") out.push(...textErrors(until, 500, "Write the date to wait for."));
       if (at && !CLOCK.test(at)) out.push("Choose the time of the day.");
+      break;
+    }
+    case "people": {
+      const { segmentId, max, gap } = box.data;
+      if (!segments.some((s) => s.id === segmentId)) out.push(segmentId ? "This segment no longer exists. Choose another." : "Choose a segment.");
+      if (!(Number.isInteger(max) && max >= 1 && max <= MAX_RUNS)) out.push(`Write how many parties at a time, from 1 to ${MAX_RUNS}.`);
+      if (!(Number.isInteger(gap) && gap >= 0 && gap <= 60)) out.push("Write for how many days a party is left alone, from 0 to 60.");
       break;
     }
     case "read": {

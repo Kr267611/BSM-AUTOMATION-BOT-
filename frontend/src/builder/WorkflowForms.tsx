@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { HOOK_EVENTS, type HookEvent, type Sample, type WorkflowFull } from "../../../shared/api.ts";
 import { newSchedule } from "../../../shared/schedule.ts";
-import { DATE_STYLES, incomingWords, type BoxData, type DateStyle, type TimeUnit, type TriggerOn } from "../../../shared/flow.ts";
+import { DATE_STYLES, incomingWords, MAX_RUNS, type BoxData, type DateStyle, type TimeUnit, type TriggerOn } from "../../../shared/flow.ts";
 import { MEDIA_HEADERS, slotsOf } from "../../../shared/template.ts";
 import { api } from "../api.ts";
 import { FilePick } from "../FilePick.tsx";
@@ -140,6 +140,28 @@ export function DateForm({ data, set, words }: Props<"date">) {
   );
 }
 
+export function PeopleForm({ data, set, segments }: Props<"people">) {
+  return (
+    <>
+      <Field label="Segment" hint={<>The parties are looked up each time the workflow starts. <Link to="/contacts/segments">Open the segments</Link></>}>
+        {(id) => (
+          <select id={id} value={segments.some((s) => s.id === data.segmentId) ? data.segmentId : ""} onChange={(e) => set({ segmentId: e.target.value })}>
+            <option value="" disabled>{segments.length ? "Choose a segment" : "There is no segment yet"}</option>
+            {segments.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        )}
+      </Field>
+      <Field label="Most parties at a time" hint="WhatsApp lets a new number write to 250 parties a day. Whoever is left over comes next time.">
+        {(id) => <input id={id} type="number" min={1} max={MAX_RUNS} value={data.max || ""} onChange={(e) => set({ max: Number(e.target.value) })} />}
+      </Field>
+      <Field label="Leave a party alone for this many days" hint="Counted from the last time this workflow took them, so nobody gets two messages close together.">
+        {(id) => <input id={id} type="number" min={0} max={60} value={data.gap} onChange={(e) => set({ gap: Number(e.target.value) })} />}
+      </Field>
+      <p className="hint">Each party gets their own run, and all boxes after this one are for that party. Whoever asked for no offers is left out.</p>
+    </>
+  );
+}
+
 export function TemplateForm({ data, set, words, templates }: Props<"template">) {
   const [other, setOther] = useState(!!data.to);
   const usable = templates.filter((t) => (t.status === "Approved" && !t.unsupported) || t.id === data.templateId);
@@ -163,9 +185,9 @@ export function TemplateForm({ data, set, words, templates }: Props<"template">)
         {(id) => <select id={id} value={other ? "other" : "party"} onChange={(e) => { setOther(e.target.value === "other"); set({ to: "" }); }}><option value="party">the party</option><option value="other">another number</option></select>}
       </Field>
       {other && <TextWithWords label="Number" hint="Always the same one, or one that came in with the data." value={data.to} onChange={(to) => set({ to })} words={words} />}
-      {chosen && MEDIA_HEADERS.includes(chosen.content.header.kind) && <Field label="Picture or file for the heading">{(id) => <FilePick id={id} kind={chosen.content.header.kind} fileId={data.fileId} onChange={(fileId) => set({ fileId })} />}</Field>}
+      {chosen && MEDIA_HEADERS.includes(chosen.content.header.kind) && <Field label="Picture or file for the heading" hint={!data.fileId && chosen.fileId ? "Without one, the sample of the template goes out." : undefined}>{(id) => <FilePick id={id} kind={chosen.content.header.kind} fileId={data.fileId} onChange={(fileId) => set({ fileId })} />}</Field>}
       {slots.map((s) => <TextWithWords key={s.key} label={`{{${s.name}}} in the ${WHERE[s.where]}`} value={data.values[s.key] ?? ""} onChange={(text) => set({ values: { ...data.values, [s.key]: text } })} words={words} />)}
-      {chosen && <TemplatePreview content={chosen.content} values={data.values} fileId={data.fileId} />}
+      {chosen && <TemplatePreview content={chosen.content} values={data.values} fileId={data.fileId ?? chosen.fileId} />}
       <p className="hint">If it cannot be sent, the run goes on at "Not sent". Without a line there, the run stops and Run history says why.</p>
     </>
   );

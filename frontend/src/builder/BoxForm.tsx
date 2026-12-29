@@ -2,6 +2,7 @@ import { useCallback, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { ContactSetup, PersonName, TemplateRow } from "../../../shared/api.ts";
 import type { ConnectionName } from "../../../shared/connection.ts";
+import type { SegmentName } from "../../../shared/contacts.ts";
 import { boxTitle, COMPLAINT_FIELDS, ENGAGEMENT, isStart, kindOf, knownWords, LIMITS, needsValue, outputsOf, type Box, type BoxData, type BoxType, type ComplaintField, type Flow, type Problem } from "../../../shared/flow.ts";
 import { api } from "../api.ts";
 import { Button, Field, IconButton, useLoad } from "../ui.tsx";
@@ -12,10 +13,10 @@ import { OpSelect } from "./lists.tsx";
 import { ReadForm, SheetForm } from "./SheetForms.tsx";
 import { TextWithWords, Words } from "./TextWithWords.tsx";
 import { WaitForm } from "./TimeForms.tsx";
-import { DateForm, TemplateForm, TriggerForm } from "./WorkflowForms.tsx";
+import { DateForm, PeopleForm, TemplateForm, TriggerForm } from "./WorkflowForms.tsx";
 
 /** What the forms need from outside the drawing. `address`: where a workflow is called; null for people who may not change it. */
-export type FormTools = { people: PersonName[]; templates: TemplateRow[]; id: string; address: string | null; onAddress: (address: string | null) => void; connections: ConnectionName[]; onConnections: (all: ConnectionName[]) => void };
+export type FormTools = { people: PersonName[]; templates: TemplateRow[]; segments: SegmentName[]; id: string; address: string | null; onAddress: (address: string | null) => void; connections: ConnectionName[]; onConnections: (all: ConnectionName[]) => void };
 export type Props<T extends BoxType> = { data: BoxData[T]; set: (change: Partial<BoxData[T]>) => void; flow: Flow; words: string[]; box: Box } & FormTools;
 
 export function BoxForm({ box, flow, problems, tools, onChange, onConnect, onShow }: {
@@ -54,7 +55,7 @@ export function BoxForm({ box, flow, problems, tools, onChange, onConnect, onSho
 const FORMS: { [T in BoxType]: (p: Props<T>) => ReactNode } = {
   start: StartForm, message: MessageForm, question: QuestionForm, save: SaveForm, check: CheckForm,
   counter: CounterForm, sheet: SheetForm, goto: GotoForm, alert: AlertForm, handover: HandoverForm, complaint: ComplaintForm,
-  trigger: TriggerForm, date: DateForm, template: TemplateForm, wait: WaitForm, read: ReadForm, call: CallForm,
+  trigger: TriggerForm, date: DateForm, template: TemplateForm, people: PeopleForm, wait: WaitForm, read: ReadForm, call: CallForm,
 };
 
 function StartForm({ data, set }: Props<"start">) {

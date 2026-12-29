@@ -12,7 +12,7 @@ import { addRuns } from "../services/runs.ts";
 import { runPage, workflowStats } from "../services/workflowStats.ts";
 import { stopRuns } from "../services/workflowRuns.ts";
 import { testWorkflow } from "../services/workflowTest.ts";
-import { findWorkflow, makeWorkflow, saveWorkflow, switchWorkflow, workflowFull, workflowRows } from "../services/workflows.ts";
+import { findWorkflow, makeWorkflow, saveWorkflow, segmentNames, switchWorkflow, workflowFull, workflowRows } from "../services/workflows.ts";
 import { workflowStarters } from "../starters.ts";
 
 const Name = z.string().trim().min(1, "give the workflow a name").max(100);
@@ -32,8 +32,9 @@ export function workflowRoutes(deps: Deps) {
   const full = (req: Request, res: Response, w: WorkflowDoc) => workflowFull(w, mayHere(res, "workflows", "change") ? deps.siteUrl || `${req.protocol}://${req.host}` : null);
 
   router.get("/", async (_req, res) => { res.json(await workflowRows()); });
-  /** Only names and sites, for whoever draws workflows without the right to see connections. */
+  /** Only names, for whoever draws workflows without the right to see connections or contacts. */
   router.get("/connections", async (_req, res) => { res.json(await connectionNames()); });
+  router.get("/segments", async (_req, res) => { res.json(await segmentNames()); });
   router.get("/analytics", async (req, res) => { res.json(await workflowStats(read(Period, req.query).days)); });
 
   router.post("/", async (req, res) => {

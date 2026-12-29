@@ -25,7 +25,12 @@ The menu has six parts, and each page shows its path at the top.
   - They start when another program or a Google Sheet sends data to their address, at set times such as every day at 10:00, or
     when something happens here, such as a closed complaint
   - They check values, work out dates, send approved templates, add sheet rows and alert the team
+  - They run once for each party of a segment, up to a number you choose, and leave a party alone for some days after that. This is
+    how a series of messages runs: each party gets the next one every week, until they answer or ask for no offers
   - They read a Google Sheet and run once for each row that fits, wait for some days or until a date, and call other programs
+  - *Add from a file* brings a ready set: fields, segments, templates, bots and workflows that belong together. In the file they
+    know each other by name; [the test](backend/test/sets.test.ts) shows its form. What is there under the same name stays as it
+    is, and nothing is switched on
   - *Connections*: accounts in other programs, added once and then chosen in a box. WhatsApp, Google Sheets, and any program that
     takes a key. Each is tested when it is added, and its key is locked away: nobody can read it in the app again
   - A test run shows what each box would do; nothing is sent. *Run history* keeps every run for 90 days after it ends, and can go on with a

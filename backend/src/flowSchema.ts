@@ -32,6 +32,7 @@ const data = {
   date: z.object({ value: short, way: z.enum(["after", "before"]), amount: z.number(), unit, style: z.enum(Object.keys(DATE_STYLES) as [DateStyle, ...DateStyle[]]), saveAs: short }),
   template: z.object({ templateId: z.string().regex(/^([a-f0-9]{24})?$/), to: short, values: z.record(z.string().max(80), text), fileId: z.string().regex(/^[a-f0-9]{24}$/).nullable() }),
   wait: z.object({ how: z.enum(["for", "until"]), amount: z.number(), unit, until: short, at: z.string().max(5) }),
+  people: z.object({ segmentId: z.string().regex(/^([a-f0-9]{24})?$/), max: z.number(), gap: z.number() }),
   read: z.object({ link: short, tab: short, take: z.enum(["each", "first"]), columns: z.array(short).max(100), where: z.array(z.object({ id: key, column: short, op, a: short, b: short })).max(20), party: short }),
   call: z.object({ method: z.enum(Object.keys(CALL_METHODS) as [CallMethod, ...CallMethod[]]), url: z.string().max(2000), headers: pairs, fields: pairs, connectionId: z.string().regex(/^([a-f0-9]{24})?$/).optional(), keep: z.array(z.object({ id: key, field: short, saveAs: short })).max(50) }),
 };
@@ -54,6 +55,7 @@ const FlowSchema: z.ZodType<Flow> = z.object({
     z.object({ ...base, type: z.literal("date"), data: data.date }),
     z.object({ ...base, type: z.literal("template"), data: data.template }),
     z.object({ ...base, type: z.literal("wait"), data: data.wait }),
+    z.object({ ...base, type: z.literal("people"), data: data.people }),
     z.object({ ...base, type: z.literal("read"), data: data.read }),
     z.object({ ...base, type: z.literal("call"), data: data.call }),
   ])).max(500),

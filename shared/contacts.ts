@@ -13,8 +13,10 @@ export const OWN_FIELDS: FieldDef[] = [
   { key: "engagement", label: "Engagement", kind: "choice", choices: [...ENGAGEMENT] },
 ];
 
-export type RuleOp = "is" | "isNot" | "has" | "empty" | "filled" | "atLeast" | "atMost" | "within" | "before";
+export type RuleOp = "is" | "isNot" | "has" | "empty" | "filled" | "atLeast" | "atMost" | "within" | "notWithin" | "before";
 export type Rule = { field: string; op: RuleOp; value: string };
+/** What the checks of a workflow need to know about a segment. */
+export type SegmentName = { id: string; name: string };
 /** A segment: the contacts that fit all its rules, or any of them. */
 export type Filter = { match: "all" | "any"; rules: Rule[] };
 
@@ -34,10 +36,11 @@ export const RULE_OPS: Record<RuleKind, Partial<Record<RuleOp, string>>> = {
   choice: { is: "is", isNot: "is not", empty: "is empty", filled: "is filled in" },
   tag: { is: "is", isNot: "is not", empty: "is empty", filled: "is filled in" },
   number: { is: "is", atLeast: "is at least", atMost: "is at most", empty: "is empty", filled: "is filled in" },
-  date: { within: "is in the last … days", before: "is more than … days ago", empty: "is empty", filled: "is filled in" },
-  time: { within: "is in the last … days", before: "is more than … days ago", empty: "never", filled: "at any time" },
+  date: { within: "is in the last … days", notWithin: "is not in the last … days", before: "is more than … days ago", empty: "is empty", filled: "is filled in" },
+  time: { within: "is in the last … days", notWithin: "is not in the last … days", before: "is more than … days ago", empty: "never", filled: "at any time" },
 };
 export const needsValue = (op: RuleOp) => op !== "empty" && op !== "filled";
+export const needsDays = (op: RuleOp) => op === "within" || op === "notWithin" || op === "before";
 
 /** What is wrong with a rule, or null. */
 export function ruleProblem(rule: Rule, fields: RuleField[]): string | null {
@@ -48,7 +51,7 @@ export function ruleProblem(rule: Rule, fields: RuleField[]): string | null {
   const value = rule.value.trim();
   if (!value) return `Fill in a value for "${field.label}".`;
   if (field.kind === "number" && !Number.isFinite(Number(value))) return `"${field.label}" needs a number.`;
-  if ((rule.op === "within" || rule.op === "before") && !/^\d{1,5}$/.test(value)) return `"${field.label}" needs a number of days.`;
+  if (needsDays(rule.op) && !/^\d{1,5}$/.test(value)) return `"${field.label}" needs a number of days.`;
   return null;
 }
 

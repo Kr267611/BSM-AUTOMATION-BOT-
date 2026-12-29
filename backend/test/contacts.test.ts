@@ -96,6 +96,9 @@ test("segments find who they should", async () => {
   assert.equal(await found("all", ["custom.limit", "empty"]), "3");
   assert.equal(await found("all", ["custom.lastOrder", "within", "30"]), "1");
   assert.equal(await found("all", ["custom.lastOrder", "before", "30"]), "2");
+  // Also those of whom no date is known.
+  assert.equal(await found("all", ["custom.lastOrder", "notWithin", "30"]), "23");
+  assert.equal(await found("all", ["lastInboundAt", "notWithin", "7"]), "23");
   assert.equal(await found("all", ["lastInboundAt", "within", "7"]), "1");
   assert.equal(await found("all", ["lastInboundAt", "before", "7"]), "2");
   assert.equal(await found("all", ["lastInboundAt", "empty"]), "3");

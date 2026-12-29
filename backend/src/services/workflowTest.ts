@@ -4,6 +4,7 @@ import { boxTitle, type Flow } from "../../../shared/flow.ts";
 import { plainText } from "../../../shared/template.ts";
 import { fill, NOT_IN_WORKFLOWS, runWorkflow, wordsText, type Ports } from "../engine/run.ts";
 import { Contact, Template, type ContactDoc } from "../models.ts";
+import { nextParties } from "./audience.ts";
 import { shownUrl } from "./callOut.ts";
 import { callAs } from "./connections.ts";
 import { fieldsOf } from "./contacts.ts";
@@ -64,6 +65,16 @@ export async function testWorkflow(flow: Flow, data: Record<string, string>, may
       if (first.phone !== null) party = await partyOf(first.phone);
       did(`${rows.length === 1 ? "1 row fits" : `${rows.length} rows fit, and each would get its own run`}. This test goes on with row ${first.no}: ${wordsText(first.words)}`);
       return first;
+    },
+    async eachParty(which) {
+      if (!mayRead) throw new Error("Only people who may change workflows can test with real parties");
+      const parties = await nextParties(which, null, now());
+      const first = parties.length ? await Contact.findById(parties[0]) : null;
+      if (first) {
+        party = await partyOf(first.phone ?? "");
+        did(`${parties.length === 1 ? "1 party fits" : `${parties.length} parties fit, and each would get their own run`}. This test goes on with ${first.name || `+${first.phone}`}`);
+      }
+      return { count: parties.length, here: true };
     },
     async call(request, connectionId) {
       if (request.method === "GET" && mayRead) return callAs(connectionId, request, deps);

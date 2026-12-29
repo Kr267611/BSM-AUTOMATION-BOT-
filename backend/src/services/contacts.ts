@@ -1,5 +1,7 @@
+import { fieldValue } from "../../../shared/contacts.ts";
 import { ENGAGEMENT } from "../../../shared/flow.ts";
-import { Alert, Complaint, Contact, Message, Receiver, Session, WorkflowRun, type ContactDoc } from "../models.ts";
+import { readDate, writeDate } from "../engine/dates.ts";
+import { Alert, Complaint, Contact, Field, Message, Receiver, Session, WorkflowRun, type ContactDoc } from "../models.ts";
 import { contactData, tell } from "./hooks.ts";
 
 export const WINDOW_MS = 24 * 3600_000;
@@ -97,6 +99,14 @@ export function setField(contact: ContactDoc, field: string, value: string, now:
     default:
       contact.custom.set(field, value);
   }
+}
+
+/** What a box saves. A date or number goes into its field in the form that segments compare. Anything else stays as it was written. */
+export async function saveValue(contact: ContactDoc, field: string, value: string, now: Date) {
+  const known = await Field.findOne({ key: field }).lean();
+  const day = known?.kind === "date" ? readDate(value) : null;
+  setField(contact, field, day ? writeDate(day, "iso") : (known && fieldValue(known, value)) ?? value, now);
+  await contact.save();
 }
 
 /** The person has finished with the chat: bots answer normally again. */

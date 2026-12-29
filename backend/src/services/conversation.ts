@@ -9,7 +9,7 @@ import type { IncomingMessage, StatusUpdate } from "../whatsapp/inbound.ts";
 import type { Sender } from "../whatsapp/sender.ts";
 import { alertTeam } from "./alerts.ts";
 import { addComplaint, nextNumber } from "./complaints.ts";
-import { fieldsOf, findOrCreateContact, isDuplicate, optOut, setField, touch, WINDOW_MS } from "./contacts.ts";
+import { fieldsOf, findOrCreateContact, isDuplicate, optOut, saveValue, touch, WINDOW_MS } from "./contacts.ts";
 import type { Answer, CallRequest } from "./callOut.ts";
 import { priceOf } from "./costs.ts";
 import { keepFile } from "./files.ts";
@@ -166,8 +166,7 @@ function livePorts(contact: ContactDoc, botId: string, deps: Deps): Ports {
     now: deps.now,
     send: async (out) => { await sendText(contact, out, { botId }, deps); },
     async saveContact(field, value) {
-      setField(contact, field, value, deps.now());
-      await contact.save();
+      await saveValue(contact, field, value, deps.now());
       await tell("contact.changed", contactData(contact));
     },
     nextNumber,
@@ -206,8 +205,8 @@ function indianDay(at: Date): string {
 
 const queues = new Map<string, Promise<unknown>>();
 
-/** Runs the jobs of one party one after the other, in the order they came. Works within one server process. */
-function inOrder(key: string, job: () => Promise<void>): Promise<void> {
+/** Runs the jobs of one party, or of anything else with a name, one after the other, in the order they came. Works within one server process. */
+export function inOrder(key: string, job: () => Promise<void>): Promise<void> {
   const mine = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(job);
   queues.set(key, mine);
   const clear = () => { if (queues.get(key) === mine) queues.delete(key); };

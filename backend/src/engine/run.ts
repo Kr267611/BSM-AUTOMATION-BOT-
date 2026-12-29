@@ -2,7 +2,7 @@
  * Runs the drawing of a bot or a workflow. It reaches the outside only through `Ports`, so that a live run and a test
  * can use the same code with different effects.
  */
-import { outputsOf, sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
+import { MAX_RUNS, outputsOf, sheetIdFrom, WORD_IN_TEXT, type Box, type BoxData, type ComplaintField, type Flow } from "../../../shared/flow.ts";
 import { normalise, wordFor } from "../../../shared/words.ts";
 import { dayText, endOfWait, readDate, shiftDate, timeText, writeDate } from "./dates.ts";
 import { answerWords } from "./incoming.ts";
@@ -38,6 +38,8 @@ export interface Ports {
   readSheet(spreadsheetId: string, tab: string, take: "each" | "first"): Promise<string[][]>;
   /** Starts a run at the box `next` for each row. A test returns the row to go on with here. */
   eachRow(rows: PartyRow[], next: string | null): Promise<PartyRow | null>;
+  /** Starts a run at the box `next` for each party that fits, and tells how many. `here`: a test goes on with the first of them. */
+  eachParty(which: BoxData["people"], next: string | null): Promise<{ count: number; here: boolean }>;
   /** `connectionId`: whose key goes with it. `text` is null when a test left the call out. */
   call(request: { method: string; url: string; headers: Record<string, string>; body: string | null }, connectionId?: string): Promise<{ error: string | null; text: string | null }>;
   /** For a workflow's record: which box comes next, and what a box did. */
@@ -45,12 +47,11 @@ export interface Ports {
 }
 /** The ports of what a bot or a workflow does not have. validateFlow keeps such boxes out. */
 const notHere = async (): Promise<never> => { throw new Error("This box does not work here"); };
-export const NOT_IN_BOTS = { sendTemplate: notHere, waitUntil: notHere, readSheet: notHere, eachRow: notHere, call: notHere };
+export const NOT_IN_BOTS = { sendTemplate: notHere, waitUntil: notHere, readSheet: notHere, eachRow: notHere, eachParty: notHere, call: notHere };
 export const NOT_IN_WORKFLOWS = { send: notHere, handover: notHere, addComplaint: notHere };
 
 /** Live bots cannot loop without a question (validateFlow), so this only stops drawings on the test phone. */
 const MAX_BOXES = 50;
-const MAX_ROW_RUNS = 2000;
 const RETRY_TEXT = { options: "Please choose one of these options.", photo: "Please send a photo." };
 
 export function startFlow(flow: Flow, output: string, text: string, ports: Ports): Promise<State | null> {
@@ -199,6 +200,13 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
         if (!over && after && await ports.waitUntil(at, after)) return null;
         break;
       }
+      case "people": {
+        const { count, here } = await ports.eachParty(box.data, target(flow, box.id, output));
+        if (!count) { ports.log?.did("Nobody fits now"); output = "none"; break; }
+        if (here) break;
+        ports.log?.did(count === 1 ? "1 party, with a run of their own" : `${count} parties, each with a run of their own`);
+        return null;
+      }
       case "read": {
         const { tab, take, party } = box.data;
         const where = box.data.where.map((w) => ({ ...w, a: fill(w.a, vars, ports).trim(), b: fill(w.b, vars, ports).trim() }));
@@ -210,7 +218,7 @@ async function run(flow: Flow, from: string | null, vars: Record<string, string>
         }
         let row: FoundRow | null = rows[0]!;
         if (take === "each") {
-          if (rows.length > MAX_ROW_RUNS) throw new Error(`${rows.length} rows fit, but up to ${MAX_ROW_RUNS} can start at a time. Add a condition`);
+          if (rows.length > MAX_RUNS) throw new Error(`${rows.length} rows fit, but up to ${MAX_RUNS} can start at a time. Add a condition`);
           ports.log?.did(`${rows.length === 1 ? "1 row fits and gets its" : `${rows.length} rows fit, and each gets its`} own run`);
           row = await ports.eachRow(rows.map((r) => ({ ...r, phone: party.trim() ? fill(party, { ...vars, ...r.words }, ports).trim() : null })), target(flow, box.id, output));
           if (!row) return null;

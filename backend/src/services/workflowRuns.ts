@@ -8,11 +8,12 @@ import { fill, NOT_IN_WORKFLOWS, runWorkflow, type Ports } from "../engine/run.t
 import { Contact, SheetRow, Template, Workflow, WorkflowRun, type ContactDoc, type WorkflowRunDoc } from "../models.ts";
 import { whatNext } from "../whatsapp/graph.ts";
 import { alertTeam } from "./alerts.ts";
+import { nextParties } from "./audience.ts";
 import { headerFor, sendTemplate } from "./campaigns.ts";
 import { nextNumber } from "./complaints.ts";
 import { callAs } from "./connections.ts";
-import { fieldsOf, findOrCreateContact, setField } from "./contacts.ts";
-import type { Deps } from "./conversation.ts";
+import { fieldsOf, findOrCreateContact, saveValue } from "./contacts.ts";
+import { inOrder, type Deps } from "./conversation.ts";
 import { contactData, tell } from "./hooks.ts";
 import { addRuns } from "./runs.ts";
 import { sharedRows } from "./sheets.ts";
@@ -108,8 +109,7 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
     ...NOT_IN_WORKFLOWS,
     async saveContact(field, value) {
       const contact = await party.need();
-      setField(contact, field, value, deps.now());
-      await contact.save();
+      await saveValue(contact, field, value, deps.now());
       did(`${field} = ${value || "(empty)"}`);
       await tell("contact.changed", contactData(contact), { quiet: true });
     },
@@ -138,7 +138,8 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
       if (missing) return missing;
       const later = (e: unknown) => !last && whatNext(e) !== "failed";
       let header = null;
-      try { if (fileId && MEDIA_HEADERS.includes(template.content.header.kind)) header = await headerOnce(fileId, deps); } catch (e) {
+      const file = fileId ?? template.fileId;
+      try { if (file && MEDIA_HEADERS.includes(template.content.header.kind)) header = await headerOnce(String(file), deps); } catch (e) {
         const reason = `The picture or file could not be sent. ${e instanceof Error ? e.message : ""}`;
         if (later(e)) throw new TryLater(reason);
         return reason;
@@ -164,6 +165,18 @@ function portsFor({ run, vars, last, party, steps, keep, pause }: Run, deps: Dep
         await addRuns(workflowId, rows.map(({ words, phone }) => ({ data: { ...run.data, ...words }, vars: { ...vars, ...words }, contactId: phone === null ? run.contactId : null, phone: phone ?? run.phone, boxId: next, from: run._id })));
       }
       return null;
+    },
+    async eachParty(which, next) {
+      let count = 0;
+      // One start at a time, so that two of them never take the same party.
+      await inOrder(`workflow ${workflowId}`, async () => {
+        // A second try after the server stopped must not start them again.
+        if ((count = await WorkflowRun.countDocuments({ from: run._id }))) return;
+        const parties = await nextParties(which, workflowId, deps.now());
+        count = parties.length;
+        if (next && count) await addRuns(workflowId, parties.map((contactId) => ({ data: run.data, vars, contactId, boxId: next, from: run._id })));
+      });
+      return { count, here: false };
     },
     async call(request, connectionId) {
       const { text, error, later } = await callAs(connectionId, request, deps);

@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, CornerUpRight, Globe, Hand, Hash, HelpCircle, Hourglass, MessageSquareText, Play, Save, Send, Sheet, Split, TextSearch, Wrench, Zap, type LucideIcon } from "lucide-react";
+import { Bell, CalendarClock, CornerUpRight, Globe, Hand, Hash, HelpCircle, Hourglass, MessageSquareText, Play, Save, Send, Sheet, Split, TextSearch, Users, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { clockText } from "../../../shared/schedule.ts";
 import { COMPLAINT_FIELDS, isStart, outputsOf, ruleLabel, type Box, type BoxType, type ComplaintField, type Flow, type Line } from "../../../shared/flow.ts";
 import { silk } from "../cloth.tsx";
@@ -19,6 +19,7 @@ export const BOX_INFO: Record<BoxType, { icon: LucideIcon; about: string }> = {
   date: { icon: CalendarClock, about: "Work out a date before or after another" },
   template: { icon: Send, about: "Send an approved WhatsApp template" },
   wait: { icon: Hourglass, about: "Go on after some days, or on a date" },
+  people: { icon: Users, about: "Run once for each party of a segment" },
   read: { icon: TextSearch, about: "Run once for each row, or look up one" },
   call: { icon: Globe, about: "Get something from it, or send it data" },
 };
@@ -61,7 +62,7 @@ export function dye({ boxes, lines }: Flow): { boxes: Map<string, string>; lineO
 }
 
 /** One line about boxes that have no text of their own to show. */
-export function summaryOf(box: Box, titleOf: (id: string) => string | null, nameOf: (id: string) => string | null, templateOf: (id: string) => string | null): string {
+export function summaryOf(box: Box, titleOf: (id: string) => string | null, nameOf: (id: string) => string | null, templateOf: (id: string) => string | null, segmentOf: (id: string) => string | null): string {
   switch (box.type) {
     case "save": return box.data.field ? `${CONTACT_FIELDS[box.data.field] ?? box.data.field} = ${box.data.value || "(empty)"}` : "Nothing chosen yet";
     case "counter": return box.data.name ? `${box.data.name}: ${box.data.prefix}${"1".padStart(Math.min(box.data.digits || 1, 10), "0")}` : "No counter yet";
@@ -76,6 +77,10 @@ export function summaryOf(box: Box, titleOf: (id: string) => string | null, name
       const { how, amount, unit, until, at } = box.data;
       const clock = at && (how === "until" || unit === "days" || unit === "months") ? `, then at ${clockText(at)}` : "";
       return `${how === "for" ? `For ${amount} ${amount === 1 ? unit.slice(0, -1) : unit}` : `Until ${until || "(no date yet)"}`}${clock}`;
+    }
+    case "people": {
+      const { segmentId, max, gap } = box.data;
+      return segmentId ? `${segmentOf(segmentId) ?? "A segment that is gone"}\nup to ${max} at a time${gap ? `, not again within ${gap === 1 ? "a day" : `${gap} days`}` : ""}` : "No segment chosen yet";
     }
     case "read": {
       const { tab, take, where } = box.data;

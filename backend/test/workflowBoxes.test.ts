@@ -11,7 +11,7 @@ import { emptyTemplate } from "../../shared/template.ts";
 import { columnWords } from "../../shared/words.ts";
 import { endOfWait } from "../src/engine/dates.ts";
 import { fits, rowsThatFit } from "../src/engine/rules.ts";
-import { Alert, Contact, RoleAccess, Template, Workflow, WorkflowRun } from "../src/models.ts";
+import { Alert, Contact, Field, Message, RoleAccess, Segment, Template, Workflow, WorkflowRun } from "../src/models.ts";
 import { callOut, isInside } from "../src/services/callOut.ts";
 import type { Deps } from "../src/services/conversation.ts";
 import { startOnTime } from "../src/services/schedule.ts";
@@ -381,4 +381,117 @@ test("a test run reads and waits for nothing, and people who may only look reach
 test("the payment reminder starter only needs a sheet, a template and somebody to tell", async () => {
   const made = (await api(cookie, "POST", "/api/workflows", { name: "Reminder", start: "reminder" })).body as WorkflowFull;
   assert.deepEqual(validateFlow(made.flow).map((p) => p.text).sort(), ["Choose a template.", "Choose who gets the alert.", "Paste the Google Sheet link.", "Paste the Google Sheet link.", "Write the name of the sheet's tab.", "Write the name of the sheet's tab."]);
+});
+
+const segment = async (name = "Yes, please", rules: object[] = [{ field: "city", op: "is", value: "Surat" }]) => String((await Segment.create({ name, filter: { match: "all", rules } }))._id);
+const party = (no: number, more = {}) => Contact.create({ phone: `9198000000${String(no).padStart(2, "0")}`, name: `Party ${no}`, city: "Surat", ...more });
+const people = (segmentId: string, data: Partial<BoxData["people"]> = {}) => box("p", "people", { segmentId, ...data });
+
+test("choosing parties: the checks", () => {
+  const segments = [{ id: "a".repeat(24), name: "Yes" }];
+  const errors = (f: Flow) => validateFlow(f, [], [], segments).filter((p) => p.level === "error" && !/Choose a template/.test(p.text)).map((p) => p.text).join(" | ");
+  const p = (data: Partial<BoxData["people"]> = {}) => people(segments[0]!.id, data);
+  assert.equal(errors(flow([onTime(), p(), send("t", "")], "start>p", "p>t")), "");
+  assert.match(errors(flow([onTime(), p(), send("t", "")], "start>p", "p/none>t")), /No party is known here/);
+  assert.match(errors(flow([onTime(), p(), read("r")], "start>p", "p>r")), /already starts a run for each row or party. Take one row here/);
+  assert.match(errors(flow([onTime(), read("r"), p()], "start>r", "r>p")), /already starts a run for each row or party. Remove this box/);
+  assert.match(errors(flow([onTime(), p({ segmentId: "" })], "start>p")), /Choose a segment/);
+  assert.match(errors(flow([onTime(), p({ segmentId: "b".repeat(24) })], "start>p")), /no longer exists/);
+  for (const max of [0, 1.5, 2001]) assert.match(errors(flow([onTime(), p({ max })], "start>p")), /how many parties/);
+  for (const gap of [-1, 61]) assert.match(errors(flow([onTime(), p({ gap })], "start>p")), /left alone/);
+});
+
+test("every party of a segment gets their own run, a few at a time and never twice in the gap", async () => {
+  await Promise.all([party(1), party(2), party(3), party(4, { optedOut: true }), party(5, { city: "Mumbai" })]);
+  const f = flow([onTime(), people(await segment(), { max: 2, gap: 6 }), send("t", await template(), "{{name}}"), box("s", "save", { field: "salesAgent", value: "Told" }), tell("Nobody left", "none")], "start>p", "p>t", "t>s", "p/none>none");
+  const w = await live(f);
+  const start = async (minutes: number) => {
+    await WorkflowRun.create({ workflowId: w.id, data: {}, vars: {}, nextTryAt: new Date(0), at: new Date(Date.now() + minutes * 60_000) });
+    await runWorkflows(later(minutes));
+  };
+  const names = () => world.sent.map((s) => (s.content as { template: { components: { parameters: { text: string }[] }[] } }).template.components[0]!.parameters[0]!.text);
+  await start(0);
+  assert.deepEqual(names().sort(), ["Party 1", "Party 2"]);
+  await start(1);
+  assert.deepEqual(names().sort(), ["Party 1", "Party 2", "Party 3"]);
+  await start(2);
+  assert.deepEqual([world.sent.length, await alerts()], [3, ["Nobody left"]]);
+  assert.deepEqual((await Contact.find({ salesAgent: "Told" })).map((c) => c.name).sort(), ["Party 1", "Party 2", "Party 3"]);
+  // A week later they may hear again.
+  await start(7 * DAY);
+  assert.equal(world.sent.length, 5);
+  const first = (await WorkflowRun.findOne({ from: null }).sort({ _id: 1 }))!;
+  assert.match(JSON.stringify(first.steps), /2 parties, each with a run of their own/);
+});
+
+test("a party whose message did not go out is taken again, one who still waits is not, and a retry starts nobody twice", async () => {
+  await Promise.all([party(1), party(2)]);
+  const f = flow([onTime(), people(await segment(), { gap: 6 }), send("t", await template(), "{{name}}"), tell("Not sent to {{name}}")], "start>p", "p>t", "t/failed>tell");
+  const w = await live(f);
+  const start = async (minutes = 0) => { const run = await WorkflowRun.create({ workflowId: w.id, data: {}, vars: {}, nextTryAt: new Date(0) }); await runWorkflows(later(minutes)); return run; };
+  const run = await start();
+  assert.equal(await WorkflowRun.countDocuments({ from: run._id }), 2);
+  await WorkflowRun.updateOne({ _id: run._id }, { status: "waiting", boxId: "p", nextTryAt: new Date(0) });
+  await runWorkflows(deps);
+  assert.deepEqual([await WorkflowRun.countDocuments({ from: run._id }), world.sent.length], [2, 2]);
+
+  // One run waits far longer than the gap, one failed before anything was sent.
+  const [one, two] = await WorkflowRun.find({ from: run._id }).sort({ contactId: 1 });
+  await Message.deleteMany({});
+  await WorkflowRun.updateOne({ _id: one!._id }, { status: "waiting", at: new Date(0), nextTryAt: new Date(Date.now() + 99 * DAY * 60_000) });
+  await WorkflowRun.updateOne({ _id: two!._id }, { status: "failed" });
+  const next = await start();
+  assert.deepEqual((await WorkflowRun.find({ from: next._id })).map((r) => String(r.contactId)), [String(two!.contactId)]);
+});
+
+test("a test run goes on with the first party, and only for whoever may change workflows", async () => {
+  await Promise.all([party(1), party(2)]);
+  const f = flow([onTime(), people(await segment()), send("t", await template(), "{{name}}"), tell("Nobody")], "start>p", "p>t", "p/none>tell");
+  const { steps, error } = await tryOut(f);
+  assert.deepEqual([error, steps.map((s) => s.text), steps[1]?.message], [null, ["2 parties fit, and each would get their own run. This test goes on with Party 1", "Would send hello to Party 1"], "Hello Party 1"]);
+  assert.deepEqual([world.sent.length, await WorkflowRun.countDocuments()], [0, 0]);
+  await Contact.deleteMany({});
+  assert.deepEqual((await tryOut(f)).steps.map((s) => s.text), ["Nobody fits now", "Would alert 1 person: Nobody"]);
+  await RoleAccess.create({ _id: "MIS", access: { ...DEFAULT_ACCESS.MIS, workflows: "see" } });
+  assert.match((await tryOut(f, {}, (await login("MIS")).cookie)).error!, /Only people who may change workflows/);
+});
+
+test("a segment that a live workflow needs cannot be deleted, and names are enough to draw", async () => {
+  const s = await segment("Permission: yes");
+  const w = await live(flow([onTime(), people(s), tell("x")], "start>p", "p>tell"), "Weekly");
+  const gone = await api(cookie, "DELETE", `/api/contacts/segments/${s}`);
+  assert.deepEqual([gone.status, /"Weekly" still needs/.test(gone.body.error)], [409, true]);
+  assert.deepEqual((await api(cookie, "GET", "/api/workflows/segments")).body, [{ id: s, name: "Permission: yes" }]);
+  await api(cookie, "POST", `/api/workflows/${w.id}/active`, { active: false });
+  assert.equal((await api(cookie, "DELETE", `/api/contacts/segments/${s}`)).status, 200);
+  assert.equal((await api(cookie, "POST", `/api/workflows/${w.id}/active`, { active: true })).status, 422);
+});
+
+test("a template with a picture goes out with its own sample when the box has no other", async () => {
+  const picture = (await app.upload(cookie, "a.png", "image/png")).body.id;
+  const content = { ...emptyTemplate(), header: { ...emptyTemplate().header, kind: "image" as const }, body: "Look" };
+  const t = await Template.create({ name: "look", language: "en", category: "UTILITY", status: "Approved", content });
+  const f = flow([onCall(), box("t", "template", { templateId: String(t._id) })], "start>t");
+  const made = (await api(cookie, "POST", "/api/workflows", { name: "Look" })).body as WorkflowFull;
+  await api(cookie, "PUT", `/api/workflows/${made.id}`, { name: "Look", flow: f, version: made.version });
+  assert.equal((await api(cookie, "POST", `/api/workflows/${made.id}/active`, { active: true })).status, 422);
+  await Template.updateOne({ _id: t._id }, { fileId: picture });
+  assert.equal((await api(cookie, "POST", `/api/workflows/${made.id}/active`, { active: true })).status, 200);
+  await call(new URL(made.address!).pathname, { phone: "9800000001" });
+  await runWorkflows(deps);
+  assert.deepEqual([world.uploads.length, world.sent.length], [1, 1]);
+});
+
+test("what a box saves in a date or number field is kept in the form that segments compare", async () => {
+  await Field.create([{ key: "toldOn", label: "Told on", kind: "date" }, { key: "times", label: "Times", kind: "number" }]);
+  await Promise.all([party(1), party(2, { custom: { toldOn: "2020-01-01" } })]);
+  const s = await segment("Not told lately", [{ field: "custom.toldOn", op: "notWithin", value: "5" }]);
+  const save = (boxId: string, field: string, value: string) => box(boxId, "save", { field, value });
+  const w = await live(flow([onTime(), people(s, { gap: 0 }), save("a", "toldOn", "{{date}}"), save("b", "times", "1,200"), save("c", "city", "{{date}}")], "start>p", "p>a", "a>b", "b>c"));
+  const start = async () => { const run = await WorkflowRun.create({ workflowId: w.id, data: {}, vars: {}, nextTryAt: new Date(0) }); await runWorkflows(deps); return WorkflowRun.countDocuments({ from: run._id }); };
+  assert.equal(await start(), 2);
+  const c = (await Contact.findOne({ name: "Party 1" }))!;
+  assert.match(c.custom.get("toldOn")!, /^\d{4}-\d\d-\d\d$/);
+  assert.equal(c.custom.get("times"), "1200");
+  assert.equal(await start(), 0);
 });

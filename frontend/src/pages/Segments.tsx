@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Megaphone, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { ContactSetup, Segment } from "../../../shared/api.ts";
-import { needsValue, RULE_OPS, ruleFields, ruleProblem, type FieldKind, type Filter, type Rule, type RuleField, type RuleOp } from "../../../shared/contacts.ts";
+import { needsDays, needsValue, RULE_OPS, ruleFields, ruleProblem, type FieldKind, type Filter, type Rule, type RuleField, type RuleOp } from "../../../shared/contacts.ts";
 import { api } from "../api.ts";
 import { useMay } from "../session.ts";
 import { Button, Confirm, Dialog, Empty, ErrorNote, Field, IconButton, Loading, plural, useAction, useLoad, when } from "../ui.tsx";
@@ -103,7 +103,7 @@ function RuleRow({ at, rule, fields, onChange, onRemove }: { at: number; rule: R
       <select aria-label={`How to compare in rule ${at}`} value={rule.op} onChange={(e) => onChange({ op: e.target.value as RuleOp })}>{ops.map(([op, name]) => <option key={op} value={op}>{name}</option>)}</select>
       {field && needsValue(rule.op) ? (field.choices.length > 0
         ? <select aria-label={`Value of rule ${at}`} value={rule.value} onChange={(e) => onChange({ value: e.target.value })}><option value="" disabled>Choose</option>{rule.value && !field.choices.includes(rule.value) && <option>{rule.value}</option>}{field.choices.map((c) => <option key={c}>{c}</option>)}</select>
-        : <input aria-label={`Value of rule ${at}`} value={rule.value} inputMode={rule.op === "within" || rule.op === "before" || field.kind === "number" ? "numeric" : undefined} placeholder={rule.op === "within" || rule.op === "before" ? "Days" : "Value"} onChange={(e) => onChange({ value: e.target.value })} />) : <span />}
+        : <input aria-label={`Value of rule ${at}`} value={rule.value} inputMode={needsDays(rule.op) || field.kind === "number" ? "numeric" : undefined} placeholder={needsDays(rule.op) ? "Days" : "Value"} onChange={(e) => onChange({ value: e.target.value })} />) : <span />}
       {onRemove ? <IconButton label={`Remove rule ${at}`} onClick={onRemove}><X size={16} /></IconButton> : <span />}
     </div>
   );

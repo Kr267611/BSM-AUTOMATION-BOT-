@@ -16,6 +16,7 @@ import { contactRoutes } from "./routes/contacts.ts";
 import { uploadRoutes } from "./routes/files.ts";
 import { homeRoutes } from "./routes/home.ts";
 import { activityRoutes, costRoutes } from "./routes/reports.ts";
+import { setRoutes } from "./routes/sets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { teamRoutes } from "./routes/team.ts";
 import { templateRoutes } from "./routes/templates.ts";
@@ -29,7 +30,8 @@ export function createApp({ env, deps }: { env: Env; deps: Deps }) {
   const app = express();
   // One proxy in front (Render), so that the visitor's own address is used for the login limit.
   app.set("trust proxy", 1);
-  app.use(helmet());
+  // The web app opens large Excel files in a worker that it makes itself.
+  app.use(helmet({ contentSecurityPolicy: { directives: { "worker-src": ["'self'", "blob:"] } } }));
 
   app.get("/health", (_req, res) => { res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503); });
   app.use("/webhooks", webhookRoutes(env, deps));
@@ -38,6 +40,7 @@ export function createApp({ env, deps }: { env: Env; deps: Deps }) {
   app.use("/api", express.json({ limit: "2mb" }), authRoutes(env)); // everything after this needs a login
   app.use("/api/bots", botRoutes);
   app.use("/api/workflows", workflowRoutes(deps));
+  app.use("/api/sets", setRoutes);
   app.use("/api/chats", chatRoutes(deps));
   app.use("/api/replies", savedReplyRoutes);
   app.use("/api/files", messageFileRoutes(deps));

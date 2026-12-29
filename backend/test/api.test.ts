@@ -249,3 +249,9 @@ test("a secret made by the host still works inside the com.bot address, and Conn
 test("the app has its own database, also when the MongoDB link names another", () => {
   assert.equal(readEnv({ MONGO_URI: "mongodb://host/other_app", JWT_SECRET: "s".repeat(40) }).MONGO_DB, "bsm_automation_bot");
 });
+
+test("the browser may open a large Excel file in a worker, and still runs no foreign scripts", async () => {
+  const rules = (await api("", "GET", "/api/me")).headers.get("content-security-policy")!;
+  assert.match(rules, /worker-src 'self' blob:/);
+  assert.match(rules, /script-src 'self';/);
+});

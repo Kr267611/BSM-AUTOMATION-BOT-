@@ -151,3 +151,6 @@ export type WebhookCall = { id: string; source: "meta" | "combot"; status: "new"
 export type ApiError = { error: string; problems?: Problem[] };
 /** A file that the team uploaded. */
 export type File = { id: string; name: string; mime: string };
+
+/** What came out of a file with a ready set. `kept`: how many things were there already and stay as they are. */
+export type AddedSet = { name: string; added: Record<"fields" | "segments" | "templates" | "bots" | "workflows", string[]>; kept: number };

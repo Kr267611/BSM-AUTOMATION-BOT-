@@ -4,6 +4,7 @@ import { ArrowLeft, CircleAlert, CircleCheck, FlaskConical, History, Plus, Smart
 import { Link, useBlocker, useParams } from "react-router-dom";
 import type { BotFull, PersonName, TemplateRow, WorkflowFull } from "../../../shared/api.ts";
 import type { ConnectionName } from "../../../shared/connection.ts";
+import type { SegmentName } from "../../../shared/contacts.ts";
 import { boxTitle, outputsOf, validateFlow, type Box, type BoxType, type FlowKind, type Problem } from "../../../shared/flow.ts";
 import { api, ApiFailure } from "../api.ts";
 import { loadTemplates } from "../pages/Templates.tsx";
@@ -23,14 +24,14 @@ const nodeTypes = { box: BoxCard };
 const edgeTypes = { thread: ThreadLine };
 const FIT = { padding: "24px", maxZoom: 1 } as const;
 
-type Loaded = { first: BotFull & Partial<WorkflowFull>; people: PersonName[]; templates: TemplateRow[]; connections: ConnectionName[] };
+type Loaded = { first: BotFull & Partial<WorkflowFull>; people: PersonName[]; templates: TemplateRow[]; connections: ConnectionName[]; segments: SegmentName[] };
 
 export default function BuilderPage({ kind }: { kind: FlowKind }) {
   const { id } = useParams();
   const { noun, path, api: at } = KINDS[kind];
   const { data, error, reload } = useLoad(useCallback(async (): Promise<Loaded> => {
-    const [first, people, templates, connections] = await Promise.all([api<Loaded["first"]>("GET", `${at}/${id}`), api<PersonName[]>("GET", "/team/names"), kind === "workflow" ? loadTemplates() : null, kind === "workflow" ? loadConnections() : []]);
-    return { first, people, templates: templates?.items ?? [], connections };
+    const [first, people, templates, connections, segments] = await Promise.all([api<Loaded["first"]>("GET", `${at}/${id}`), api<PersonName[]>("GET", "/team/names"), kind === "workflow" ? loadTemplates() : null, kind === "workflow" ? loadConnections() : [], kind === "workflow" ? api<SegmentName[]>("GET", "/workflows/segments") : []]);
+    return { first, people, templates: templates?.items ?? [], connections, segments };
   }, [kind, at, id]));
   if (error) return <div className="page"><ErrorNote retry={reload}>{error}</ErrorNote><p><Link to={path}>Back to all {noun}s</Link></p></div>;
   if (!data) return <Loading />;
@@ -39,7 +40,7 @@ export default function BuilderPage({ kind }: { kind: FlowKind }) {
 
 type Snapshot = { nodes: BoxNode[]; threads: Thread[]; reason: string };
 
-function Builder({ kind, first, people, templates, connections: atFirst }: { kind: FlowKind } & Loaded) {
+function Builder({ kind, first, people, templates, segments, connections: atFirst }: { kind: FlowKind } & Loaded) {
   const { noun, path, api: at, area } = KINDS[kind];
   const change = useMay()(area, "change");
   const [name, setName] = useState(first.name);
@@ -63,7 +64,7 @@ function Builder({ kind, first, people, templates, connections: atFirst }: { kin
   const { screenToFlowPosition, getViewport, setViewport, getNode } = useReactFlow<BoxNode, Thread>();
 
   const flow = useMemo(() => toFlow(nodes, threads), [nodes, threads]);
-  const problems = useMemo(() => validateFlow(flow, templates, connections), [flow, templates, connections]);
+  const problems = useMemo(() => validateFlow(flow, templates, connections, segments), [flow, templates, connections, segments]);
   const errors = problems.filter((p) => p.level === "error").length;
   const dyes = useMemo(() => dye(flow), [flow]);
   // Whoever may only look can move things and test, but has nothing to save.
@@ -135,6 +136,7 @@ function Builder({ kind, first, people, templates, connections: atFirst }: { kin
     marked: new Set(marked),
     people,
     templates,
+    segments,
     titleOf: (id) => { const b = flow.boxes.find((x) => x.id === id); return b ? boxTitle(b) : null; },
     connected: new Set(threads.map((t) => `${t.source}:${t.sourceHandle}`)),
     dyes: dyes.boxes,
@@ -149,7 +151,7 @@ function Builder({ kind, first, people, templates, connections: atFirst }: { kin
       setThreads((all) => all.filter((t) => t.source !== id && t.target !== id));
     },
     cut: (id) => { remember("cut"); setThreads((all) => all.filter((t) => t.id !== id)); },
-  }), [problems, dyes, marked, people, templates, flow, threads, nodes, add, remember, setNodes, setThreads]);
+  }), [problems, dyes, marked, people, templates, segments, flow, threads, nodes, add, remember, setNodes, setThreads]);
 
   const coloured = useMemo(() => threads.map((t): Thread => ({ ...t, data: dyes.lineOf({ ...t, sourceHandle: t.sourceHandle ?? "next" }) })), [threads, dyes]);
 
@@ -254,7 +256,7 @@ function Builder({ kind, first, people, templates, connections: atFirst }: { kin
         : selected && (
           <aside className="panel" aria-label="Selected box">
             <IconButton label="Close" className="panel-close" onClick={() => select(null)}><X size={18} /></IconButton>
-            <BoxForm key={selected.id} box={selected} flow={flow} problems={tools.problems.get(selected.id) ?? []} tools={{ people, templates, id: first.id, address, onAddress: setAddress, connections, onConnections: setConnections }} onChange={(data) => edit(selected, data)} onConnect={link} onShow={show} />
+            <BoxForm key={selected.id} box={selected} flow={flow} problems={tools.problems.get(selected.id) ?? []} tools={{ people, templates, segments, id: first.id, address, onAddress: setAddress, connections, onConnections: setConnections }} onChange={(data) => edit(selected, data)} onConnect={link} onShow={show} />
           </aside>
         )}
 

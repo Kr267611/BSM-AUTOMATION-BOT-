@@ -14,7 +14,7 @@ const Content: z.ZodType<TemplateContent> = z.object({
   header: z.object({ kind: z.enum(["none", "text", "image", "video", "document"]), text }), body: text, footer: text,
   buttons: z.array(z.object({ kind: z.enum(["reply", "url", "phone"]), text, value: text })).max(20), samples: z.record(z.string().max(80), z.string().max(500)),
 });
-const Body = z.object({
+export const TemplateBody = z.object({
   name: z.string().trim().min(1, "give the template a name").max(512), language: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/), category: z.enum(["MARKETING", "UTILITY"]),
   content: Content, fileId: z.string().regex(/^[a-f0-9]{24}$/).nullable().default(null),
 });
@@ -31,11 +31,11 @@ export function templateRoutes(deps: Deps) {
   router.use(requireAccess("templates", "change"));
 
   router.post("/", async (req, res) => {
-    try { res.status(201).json(templateRow(await Template.create(read(Body, req.body)))); } catch (e) { throw taken(e); }
+    try { res.status(201).json(templateRow(await Template.create(read(TemplateBody, req.body)))); } catch (e) { throw taken(e); }
   });
 
   router.put("/:id", async (req, res) => {
-    const change = read(Body, req.body);
+    const change = read(TemplateBody, req.body);
     const template = await findTemplate(idOf(req));
     if (!["Draft", "Rejected", "Paused"].includes(template.status)) throw new HttpError(409, "This template is at Meta and cannot be changed now. Copy it and change the copy.");
     // Meta keeps the name and language that it once got.
