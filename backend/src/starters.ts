@@ -2,6 +2,7 @@
 import { newBoxData, type Box, type BoxData, type BoxType, type Flow } from "../../shared/flow.ts";
 import { newSchedule } from "../../shared/schedule.ts";
 
+const bare = <T extends BoxType>(id: string, no: number, type: T, x: number, y: number, data: Partial<BoxData[T]> = {}) => ({ id, no, type, position: { x, y }, data: { ...newBoxData(type), ...data } }) as unknown as Box;
 const line = (source: string, sourceHandle: string, target: string) => ({ id: `${source}-${sourceHandle}-${target}`, source, sourceHandle, target });
 
 /** Replies for the five buttons of the Rediscover template. The company fills in the [[blanks]]. */
@@ -33,12 +34,53 @@ export function rediscoverFlow(): Flow {
   };
 }
 
+const optionsOf = (...labels: string[]) => labels.map((label, i) => ({ id: `o${i + 1}`, label }));
+
+/** What parties open a chat with. Each is the whole message, so that a "hi" inside a Hindi sentence starts nothing. */
+const GREETINGS = [
+  "hi", "hii", "hiii", "hello", "helo", "hey", "hi sir", "hello sir", "hi ji", "hello ji", "namaste", "namaste ji", "namaste sir", "namaskar", "नमस्ते", "नमस्कार", "નમસ્તે", "kem cho",
+  "jai shree krishna", "jai shri krishna", "jay shree krishna", "ram ram", "radhe radhe", "good morning", "good afternoon", "good evening", "start", "menu",
+];
+
+/** Greets, asks what it is about, takes the first facts, then gives the chat to the team and tells `userId`. Works as it is. */
+export function welcomeFlow(userId: string): Flow {
+  const TEAM = "Our team will reply to you here.";
+  const ask = (id: string, no: number, x: number, y: number, text: string, saveAs: string, ...labels: string[]) => bare(id, no, "question", x, y, { text, saveAs, answer: labels.length ? "options" : "text", options: optionsOf(...labels), maxRetries: 1 });
+  const say = (id: string, no: number, y: number, text: string) => bare(id, no, "message", 1160, y, { text });
+  const tell = (id: string, no: number, y: number, text: string) => bare(id, no, "alert", 1520, y, { userIds: [userId], text });
+  return {
+    boxes: [
+      bare("start", 1, "start", 0, 300, { rows: [{ id: "r1", words: GREETINGS }] }),
+      ask("menu", 2, 360, 260, "Hello, and thank you for writing to us. How can we help you?", "", "New job work", "My running order", "Complaint", "Talk to your team"),
+      ask("work", 3, 760, -120, "Which work do you need?", "work", "Dyeing", "Printing", "Something else"),
+      ask("details", 4, 960, 120, "Which fabric is it, and about how many metres? Please write it in one message.", "details"),
+      say("workThanks", 5, -120, `Thank you, we have noted it. ${TEAM}`),
+      tell("workTell", 6, -120, "New job work from {{name}}: {{work}}. {{details}}"),
+      ask("lot", 7, 760, 300, "Please write your lot number or challan number.", "lotNo"),
+      say("lotThanks", 8, 300, `Thank you. ${TEAM}`),
+      tell("lotTell", 9, 300, "{{name}} asks about a running order: {{lotNo}}"),
+      ask("issue", 10, 560, 560, "We are sorry for the trouble. Please tell us in one message what went wrong.", "issue"),
+      bare("register", 11, "complaint", 860, 560, { issue: "{{issue}}" }),
+      say("issueThanks", 12, 560, `Your complaint number is {{complaintNo}}. ${TEAM}`),
+      tell("issueTell", 13, 560, "New complaint {{complaintNo}} from {{name}}: {{issue}}"),
+      say("talk", 14, 780, `Of course. Please write your message. ${TEAM}`),
+      tell("talkTell", 15, 780, "{{name}} wants to talk to the team."),
+      bare("team", 16, "handover", 1900, 300),
+    ],
+    lines: [
+      line("start", "row:r1", "menu"), line("menu", "opt:o1", "work"), line("menu", "opt:o2", "lot"), line("menu", "opt:o3", "issue"), line("menu", "opt:o4", "talk"), line("menu", "noMatch", "talk"),
+      ...[1, 2, 3].map((n) => line("work", `opt:o${n}`, "details")), line("work", "noMatch", "details"), line("details", "next", "workThanks"), line("lot", "next", "lotThanks"),
+      line("issue", "next", "register"), line("register", "next", "issueThanks"),
+      ...[["workThanks", "workTell"], ["lotThanks", "lotTell"], ["issueThanks", "issueTell"], ["talk", "talkTell"]].flatMap(([thanks, tellBox]) => [line(thanks!, "next", tellBox!), line(tellBox!, "next", "team")]),
+    ],
+  };
+}
+
 /** Asks what is wrong and where, takes a photo, registers the complaint and tells `userId`. Works as it is. */
 export function complaintFlow(userId: string): Flow {
-  const options = (...labels: string[]) => labels.map((label, i) => ({ id: `o${i + 1}`, label }));
   const ask = (id: string, no: number, x: number, y: number, data: Partial<Extract<Box, { type: "question" }>["data"]>): Box => ({ id, no, type: "question", position: { x, y }, data: { ...newBoxData("question"), ...data } });
-  const areas = options("Weaving", "Dyeing", "Office", "Other");
-  const problems = options("Electrical", "Mechanical", "Computer", "Other");
+  const areas = optionsOf("Weaving", "Dyeing", "Office", "Other");
+  const problems = optionsOf("Electrical", "Mechanical", "Computer", "Other");
   return {
     boxes: [
       { id: "start", no: 1, type: "start", position: { x: 0, y: 160 }, data: { match: "contains", rows: [{ id: "r1", words: ["complaint", "shikayat", "शिकायत"] }] } },
@@ -46,7 +88,7 @@ export function complaintFlow(userId: string): Flow {
       ask("machine", 3, 700, 60, { text: "What is the machine number? Write 0 if there is none.", answer: "text", saveAs: "machineNo" }),
       ask("kind", 4, 1060, 60, { text: "What kind of problem is it?", options: problems, saveAs: "category" }),
       ask("issue", 5, 1420, 60, { text: "Please describe the problem in one message.", answer: "text", saveAs: "issue" }),
-      ask("withPhoto", 6, 1780, 60, { text: "Do you have a photo of it?", options: options("Yes", "No"), saveAs: "" }),
+      ask("withPhoto", 6, 1780, 60, { text: "Do you have a photo of it?", options: optionsOf("Yes", "No"), saveAs: "" }),
       ask("photo", 7, 2140, -60, { text: "Please send the photo now.", answer: "photo", saveAs: "photo", maxRetries: 1 }),
       { id: "register", no: 8, type: "complaint", position: { x: 2500, y: 120 }, data: { ...newBoxData("complaint"), area: "{{area}}", machineNo: "{{machineNo}}", category: "{{category}}", issue: "{{issue}}", photo: "{{photo}}" } },
       { id: "thanks", no: 9, type: "message", position: { x: 2860, y: 120 }, data: { text: "Thank you, {{name}}. Your complaint number is {{complaintNo}}. Our team will look into it." } },
@@ -59,8 +101,6 @@ export function complaintFlow(userId: string): Flow {
     ],
   };
 }
-
-const bare = <T extends BoxType>(id: string, no: number, type: T, x: number, y: number, data: Partial<BoxData[T]> = {}) => ({ id, no, type, position: { x, y }, data: { ...newBoxData(type), ...data } }) as unknown as Box;
 
 export const workflowStarters: Record<"empty" | "bands" | "closed" | "reminder", () => Flow> = {
   empty: () => ({ boxes: [bare("start", 1, "trigger", 80, 160)], lines: [] }),

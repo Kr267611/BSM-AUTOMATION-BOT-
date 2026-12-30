@@ -27,8 +27,8 @@ The menu has seven parts, and each page shows its path at the top.
   - *Complaints*: a number, a photo, a status, a person and notes, from the bot or by hand
   - *Triggers*: calls to your own programs when something happens
 - **Chatbots**: a canvas with messages, questions, conditions, saved values, Google Sheet rows, team alerts, complaints, jumps and
-  handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Two bots come ready:
-  "Rediscover replies" (off until its `[[blanks]]` are filled in) and a complaint desk. *Analytics* shows what each bot did
+  handing the chat to a person. A test phone runs the drawing before it is saved; nothing is sent. Three bots come ready:
+  "Rediscover replies" (off until its `[[blanks]]` are filled in), a welcome desk that answers "Hi" with a menu, and a complaint desk. *Analytics* shows what each bot did
 - **Automations**: workflows on the same kind of canvas, which run by themselves
   - They start when another program or a Google Sheet sends data to their address, at set times such as every day at 10:00, or
     when something happens here, such as a closed complaint

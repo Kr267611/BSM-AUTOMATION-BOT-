@@ -117,6 +117,21 @@ test("the ready-made complaint bot, from the first word to a complaint with its 
   assert.deepEqual((await api(admin.cookie, "GET", `/api/chats/${(await ravi())._id}`)).body.complaints.map((c: { no: string }) => c.no), ["C-0001"]);
 });
 
+test("the ready-made welcome bot: from Hi to the team, and again when the party greets the next time", async () => {
+  const { cookie } = await login("Admin");
+  const bot = (await api(cookie, "POST", "/api/bots", { name: "Welcome desk", start: "welcome" })).body;
+  assert.equal((await api(cookie, "POST", `/api/bots/${bot.id}/active`, { active: true })).status, 200);
+  for (const t of ["Hi", "My running order", "L-204"]) await writes(t);
+  assert.match(world.texts().at(-1)!, /^Thank you\. Our team will reply/);
+  assert.ok((await ravi()).handoverUntil! > new Date());
+  const sent = world.sent.length;
+  await writes("Is it ready?");
+  assert.equal(world.sent.length, sent);
+  for (const t of ["hello", "Complaint", "Shade is not right"]) await writes(t);
+  assert.match(world.texts().at(-1)!, /^Your complaint number is C-0001/);
+  assert.equal((await api(cookie, "GET", "/api/complaints")).body.items[0].issue, "Shade is not right");
+});
+
 test("working on complaints", async () => {
   const [crm, sales] = [await login("CRM"), await login("Sales")];
   await writes("hi");

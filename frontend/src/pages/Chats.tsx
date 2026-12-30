@@ -89,6 +89,7 @@ function ChatView({ id, onChange }: { id: string; onChange: () => void }) {
           {contact.handedOver && <Button look="main" busy={busy} onClick={() => act("done")}><Check size={16} aria-hidden /> Done</Button>}
         </div>
       </header>
+      {contact.handedOver && <p className="chat-strip">Your team is on this chat, so most bots stay quiet for a day. Press Done to let them answer again.</p>}
       {complaints.length > 0 && <p className="chat-strip">Complaints: {complaints.map((c) => { const text = `${c.no} (${c.status})`; return may("complaints") ? <Link key={c.id} to={`/complaints/${c.id}`}>{text}</Link> : <span key={c.id}>{text}</span>; })}</p>}
       {failed && <ErrorNote>{failed}</ErrorNote>}
       <div className="bubbles" ref={bubbles}><div>{messages.map((m) => <Bubble key={m.id} m={m} />)}</div></div>

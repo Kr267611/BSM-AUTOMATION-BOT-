@@ -8,7 +8,7 @@ import { record } from "../services/activity.ts";
 import { botFull, botRow, emptyFlow, findBot, saveBot, setLive } from "../services/bots.ts";
 import { botStats } from "../services/botStats.ts";
 import { Period } from "../services/days.ts";
-import { complaintFlow } from "../starters.ts";
+import { complaintFlow, welcomeFlow } from "../starters.ts";
 
 const Name = z.string().trim().min(1, "give the bot a name").max(100);
 const values = z.record(z.string(), z.string());
@@ -34,8 +34,8 @@ botRoutes.use(requireAccess("bots"));
 botRoutes.get("/", async (_req, res) => { res.json((await Bot.find().sort({ updatedAt: -1 })).map(botRow)); });
 
 botRoutes.post("/", async (req, res) => {
-  const { name, start } = read(z.object({ name: Name, start: z.enum(["empty", "complaints"]).default("empty") }), req.body);
-  const flow = start === "empty" ? emptyFlow() : complaintFlow(String(me(res)._id));
+  const { name, start } = read(z.object({ name: Name, start: z.enum(["empty", "welcome", "complaints"]).default("empty") }), req.body);
+  const flow = start === "empty" ? emptyFlow() : (start === "welcome" ? welcomeFlow : complaintFlow)(String(me(res)._id));
   res.status(201).json(botFull(await Bot.create({ name, flow, updatedBy: me(res)._id })));
 });
 

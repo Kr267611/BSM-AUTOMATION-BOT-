@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateFlow } from "../../shared/flow.ts";
 import { testStep } from "../src/engine/testPhone.ts";
-import { complaintFlow } from "../src/starters.ts";
+import { complaintFlow, welcomeFlow } from "../src/starters.ts";
 import { box, flow, start } from "./helpers.ts";
 
 test("the test phone shows replies and what would have happened, and changes nothing real", async () => {
@@ -38,4 +38,27 @@ test("the complaint desk runs on the test phone and registers nothing", async ()
   assert.equal(state, null);
   assert.equal(events[0]!.text, "Would register complaint C-0001: Area = Weaving, Machine number = R-14, Kind of problem = Mechanical, What is wrong = It stops, Photo = (the photo)");
   assert.match(events[1]!.text, /Your complaint number is C-0001/);
+});
+
+test("the welcome desk greets, asks and hands over, whatever the party chooses", async () => {
+  const f = welcomeFlow("0".repeat(24));
+  assert.deepEqual(validateFlow(f), []);
+  const chat = async (...said: string[]) => {
+    let at = await testStep({ flow: f, state: null, contact: { name: "Test party" }, input: { kind: "text", text: said[0]! }, firstOfDay: false });
+    const events = [...at.events];
+    for (const text of said.slice(1)) { at = await testStep({ flow: f, state: at.state, contact: at.contact, input: { kind: "text", text }, firstOfDay: false }); events.push(...at.events); }
+    return { state: at.state, all: events.map((e) => e.text).join("\n") };
+  };
+  for (const [said, answers] of [
+    [["Hi", "New job work", "Printing", "Rayon, 5000 metres"], /How can we help[^]*Which work[^]*Which fabric[^]*we have noted it[^]*New job work from Test party: Printing. Rayon, 5000 metres/],
+    [["Namaste!", "My running order", "L-204"], /lot number[^]*Thank you\. Our team[^]*running order: L-204/],
+    [["hello sir", "Complaint", "Shade is not right"], /what went wrong[^]*complaint C-0001[^]*Your complaint number is C-0001/],
+    [["MENU", "Talk to your team"], /Of course/],
+    [["Hi", "What is the rate?", "Tell me the rate"], /Of course/],
+  ] as [string[], RegExp][]) {
+    const { state, all } = await chat(...said);
+    assert.equal(state, null, said.join(" > "));
+    assert.match(all, answers);
+  }
+  assert.doesNotMatch((await chat("kal hi bhejo")).all, /How can we help/);
 });
