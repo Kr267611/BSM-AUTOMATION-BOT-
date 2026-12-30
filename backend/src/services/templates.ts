@@ -1,6 +1,6 @@
 /** Templates: kept here, checked and approved by Meta. */
 import type { TemplateRow } from "../../../shared/api.ts";
-import { MEDIA_HEADERS, slotsOf, templateProblems, type Category, type HeaderKind, type Slot, type SlotValue, type TemplateButton, type TemplateContent, type TemplateStatus, cleanValue } from "../../../shared/template.ts";
+import { isBare, slotsOf, templateProblems, type Category, type HeaderKind, type Slot, type SlotValue, type TemplateButton, type TemplateContent, type TemplateStatus, cleanValue } from "../../../shared/template.ts";
 import { HttpError } from "../http.ts";
 import { Campaign, Series, Template, Workflow, type ContactDoc, type TemplateDoc, type TemplateFields } from "../models.ts";
 import type { Account, MetaTemplate } from "../whatsapp/account.ts";
@@ -28,7 +28,7 @@ export function connected(account: Account | null | undefined): Account {
 export async function submitTemplate(template: TemplateDoc, account: Account) {
   if (!["Draft", "Rejected", "Paused"].includes(template.status)) throw new HttpError(409, "This template is already at Meta.");
   const problems = templateProblems(template.name, template.content);
-  if (MEDIA_HEADERS.includes(template.content.header.kind) && !template.fileId) problems.push("Add a sample picture or file for the heading.");
+  if (isBare(template)) problems.push("Add a sample picture or file for the heading.");
   if (problems.length) throw new HttpError(422, problems[0]!);
   try {
     const handle = template.fileId ? await account.sample(await readFile(template.fileId)) : null;

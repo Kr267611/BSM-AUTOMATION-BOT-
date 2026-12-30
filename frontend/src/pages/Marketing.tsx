@@ -3,6 +3,7 @@ import { FileSpreadsheet, Send, Square, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ImportResult } from "../../../shared/api.ts";
 import { GROUPS, groupName, readMarketing, VIEWS, type GroupKey, type MarketingFile, type MarketingHome, type MessagesAdded, type PartyRow, type View } from "../../../shared/marketing.ts";
+import { isBare } from "../../../shared/template.ts";
 import { clockText, WEEKDAYS } from "../../../shared/schedule.ts";
 import { api } from "../api.ts";
 import { silk } from "../cloth.tsx";
@@ -79,6 +80,7 @@ function Sending({ data, change, onData, reload, onFile, onPick, onMessages }: S
   const go = (path: string, body?: object) => run(async () => onData(await api<MarketingHome>("POST", `/marketing/${path}`, body)));
   const { counts, messages, whatsapp, running, last } = data;
   const approved = messages.filter((m) => m.status === "Approved").length, drafts = messages.filter((m) => m.status === "Draft").length, pending = messages.filter((m) => m.status === "Pending").length;
+  const refused = messages.filter((m) => m.status === "Rejected").length, bare = messages.filter((m) => m.status === "Draft" && isBare(m)).length;
   const submit = () => run(async () => { setTold((await api<{ problems: string[] }>("POST", "/marketing/submit")).problems); await reload(); });
   return (
     <section className="card series">
@@ -100,6 +102,7 @@ function Sending({ data, change, onData, reload, onFile, onPick, onMessages }: S
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {data.problem && <ErrorNote>{data.problem}.</ErrorNote>}
+      {change && !running && counts.all > 0 && messages.length > 0 && (data.todo.length > 0 || data.due === 0) && <p className="muted small">Nothing can be sent yet. {data.todo[0] ?? "No party is due now. Each gets one message a week at most, until it answers."}</p>}
       {told.length > 0 && <ErrorNote>{told.length === 1 ? "One message" : `${told.length} messages`} did not go to Meta. {told.join(" ")}</ErrorNote>}
       <ol className="ready">
         <Step name="Parties" on={counts.allowed > 0} colour={0} state={counts.all ? `${count(counts.allowed)} of ${count(counts.all)} have given permission` : "No parties yet"}>
@@ -108,7 +111,9 @@ function Sending({ data, change, onData, reload, onFile, onPick, onMessages }: S
         <Step name="WhatsApp" on={whatsapp.connected && !whatsapp.silent} colour={1} state={!whatsapp.connected ? "Not connected" : whatsapp.silent ? "Sends, but no answers come in" : "Connected"}>
           {!whatsapp.connected ? (connect ? <Button onClick={() => setAsking("whatsapp")}>Connect WhatsApp</Button> : <span className="muted small">An Admin can connect it.</span>) : whatsapp.silent && <Link to="/connections">Fix this</Link>}
         </Step>
-        <Step name="Messages" on={approved > 0 && !drafts && !pending} colour={2} state={messages.length ? `Meta has approved ${approved} of ${messages.length}` : "No messages yet"}>
+        <Step name="Messages" on={approved > 0 && !drafts && !pending} colour={2} state={messages.length ? `Meta has approved ${approved} of ${messages.length}${pending && drafts ? ` and is checking ${pending}` : ""}` : "No messages yet"}>
+          {bare > 0 && change && <span className="muted small">{bare === 1 ? "One has" : `${bare} have`} room for a picture or video, but none is added. {bare === 1 ? "It goes" : "They go"} as text only.</span>}
+          {refused > 0 && <span className="bad small">Meta refused {refused}. Open Messages below to see why.</span>}
           {messages.length === 0 ? change && counts.all > 0 && <Button onClick={onMessages}>Add messages</Button>
             : drafts > 0 && whatsapp.connected && change ? <Button busy={busy} onClick={() => void submit()}>{busy ? "Sending to Meta" : `Send ${drafts} for approval`}</Button>
             : pending > 0 ? <span className="muted small">Meta is checking {pending}. It often takes some minutes.</span> : drafts > 0 && <span className="muted small">Connect WhatsApp, then send them for approval here.</span>}

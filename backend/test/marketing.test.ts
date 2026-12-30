@@ -79,14 +79,19 @@ test("a draft becomes what the file says, and a message that Meta has stays as i
   one!.set({ content: { ...one!.content, header: { ...one!.content.header, kind: "video" }, body: "Dear {{1}}, watch this." } });
   one!.markModified("content");
   await one!.save();
-  const { problems } = await call<{ problems: string[] }>("POST", "/submit");
-  assert.match(problems.join(), /week_1: Add a sample/);
-  await Template.updateOne({ _id: two!._id }, { $set: { "content.body": "Dear {{1}}, as Meta has it." } });
+  await Template.updateOne({ _id: two!._id }, { $set: { "content.body": "Dear {{1}}, as Meta has it.", status: "Pending", metaId: "t2" } });
   assert.deepEqual((await addFile()).made, { added: 0, updated: 1, kept: 1 });
   const h = await home();
   assert.deepEqual(h.messages.map((m) => [m.status, m.content.header.kind, m.content.body]), [["Draft", "none", "Dear {{1}}, we miss you."], ["Pending", "none", "Dear {{1}}, as Meta has it."]]);
   assert.deepEqual(h.groups.A.order, [String(one!._id), String(two!._id)]);
   assert.deepEqual(await call("POST", "/submit"), { submitted: 1, problems: [] });
+});
+
+test("a message with room for a picture, but without one, goes to Meta as text only", async () => {
+  await addFile();
+  await Template.updateOne({ name: "week_1" }, { $set: { "content.header.kind": "video" } });
+  assert.deepEqual(await call("POST", "/submit"), { submitted: 2, problems: [] });
+  assert.deepEqual((await home()).messages.map((m) => [m.status, m.content.header.kind]), [["Pending", "none"], ["Pending", "none"]]);
 });
 
 test("a file without parties or messages, or with a message that cannot work, is refused", async () => {

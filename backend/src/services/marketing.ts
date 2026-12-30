@@ -5,7 +5,7 @@ import type { ImportResult } from "../../../shared/api.ts";
 import { phoneFrom } from "../../../shared/contacts.ts";
 import { emptyGroups, GAP_DAYS, GROUPS, MAX_FAILS, NO_NAME, VIEWS, type GroupKey, type Groups, type MarketingHome, type MarketingParty, type MessageRow, type PartyChange, type MessagesAdded, type PartyRow, type View } from "../../../shared/marketing.ts";
 import { nextTime } from "../../../shared/schedule.ts";
-import { emptyTemplate, slotsOf, templateProblems, type TemplateContent } from "../../../shared/template.ts";
+import { emptyTemplate, isBare, slotsOf, templateProblems, type TemplateContent } from "../../../shared/template.ts";
 import { dayText, timeText } from "../engine/dates.ts";
 import { HttpError } from "../http.ts";
 import { Connection, Contact, Message, Series, Template, Workflow, type ContactDoc, type ContactFields, type MessageDoc, type SeriesFields, type TemplateDoc } from "../models.ts";
@@ -162,6 +162,8 @@ export async function submitAll(deps: Deps): Promise<{ submitted: number; proble
   const account = connected(deps.account);
   const done = { submitted: 0, problems: [] as string[] };
   for (const t of await Template.find({ _id: { $in: idsIn((await seriesNow()).groups) }, status: "Draft" }).sort({ name: 1 })) {
+    // The page says so before anyone presses the button.
+    if (isBare(t)) { t.set({ content: { ...t.content, header: emptyTemplate().header } }); t.markModified("content"); }
     try { await submitTemplate(t, account); done.submitted++; } catch (e) {
       if (!(e instanceof HttpError)) throw e;
       done.problems.push(`${t.name}: ${e.message}`);

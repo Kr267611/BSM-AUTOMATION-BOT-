@@ -23,6 +23,8 @@ export const LANGUAGES: Record<string, string> = {
 };
 export const TEMPLATE_LIMITS = { header: 60, body: 1024, footer: 60, button: 25, buttons: 10, urls: 2, phones: 1 } as const;
 export const MEDIA_HEADERS: HeaderKind[] = ["image", "video", "document"];
+/** It has room for a picture or file in the heading, but none is added. */
+export const isBare = (t: { content: TemplateContent; fileId: unknown }) => MEDIA_HEADERS.includes(t.content.header.kind) && !t.fileId;
 
 const BLANK = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
 const names = (text: string) => [...new Set([...text.matchAll(BLANK)].map((m) => m[1]!))];
