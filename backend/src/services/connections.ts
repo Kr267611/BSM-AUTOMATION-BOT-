@@ -61,7 +61,14 @@ export async function useConnections(env: Env, deps: Deps) {
 
 const metaConfig = (w: Record<string, string>, env: Env) => ({ token: w.token!, phoneNumberId: w.phoneNumberId!, businessId: w.businessId ?? "", version: env.META_API_VERSION, baseUrl: env.META_BASE_URL });
 
-const WRONG_SECRET = "Check the app secret: it must come from the same app as the token.";
+/** Says what was entered in place of the app secret, as far as its look tells. */
+function wrongSecret(entered: string): string {
+  const where = "In the Meta app, open App settings, then Basic, press Show next to App secret, and copy it whole.";
+  if (/^\d{10,20}$/.test(entered)) return `This is the App ID, not the app secret. ${where}`;
+  if (/^EAA/.test(entered)) return `This is an access token, not the app secret. ${where}`;
+  if (!/^[0-9a-f]{32}$/i.test(entered)) return `This is not an app secret: that has 32 characters, digits and the letters a to f, and this has ${entered.length}. ${where}`;
+  return "Check the app secret: it must come from the same app as the token.";
+}
 const NOTHING: { ends: Date | null; lacks: string[] } = { ends: null, lacks: [] };
 
 /** Asks the other side whether the account works, and throws a reason that says what is wrong. Returns what it learned, or null when there was nothing to ask. */
@@ -80,7 +87,7 @@ async function check(c: { kind: ConnectionKind; details: Details; keys: Keys }, 
     const number = await ask<{ display_phone_number?: string; verified_name?: string }>("Check the access token and the phone number ID.", config.phoneNumberId, { fields: "display_phone_number,verified_name" });
     await ask("Check the WhatsApp account ID, and that the token may manage that account.", `${config.businessId}/message_templates`, { fields: "id", limit: "1" });
     // Meta compares this proof with the secret of the app that made the token.
-    if (keys.appSecret) await ask(WRONG_SECRET, config.phoneNumberId, { fields: "id", appsecret_proof: createHmac("sha256", keys.appSecret).update(config.token).digest("hex") });
+    if (keys.appSecret) await ask(wrongSecret(keys.appSecret), config.phoneNumberId, { fields: "id", appsecret_proof: createHmac("sha256", keys.appSecret).update(config.token).digest("hex") });
     // Only a help, so a refusal here changes nothing.
     const { ends, lacks } = keys.appSecret ? await metaSetup(config, keys.appSecret).token().catch(() => NOTHING) : NOTHING;
     if (lacks.length) throw new Error(`The token may not do enough. Make a new one in Meta and tick ${lacks.join(" and ")}`);
@@ -147,7 +154,7 @@ export async function findNumbers({ id, token, appSecret }: { id?: string | unde
   const refused = (what: string) => (e: unknown): never => { throw new HttpError(409, `${what} WhatsApp said: ${reasonOf(e).replace(/\.$/, "")}.`); };
   const setup = metaSetup(config, keys.appSecret);
   await graph(config)("GET", "app").catch(refused("Check the access token."));
-  const { lacks } = await setup.token().catch(refused(WRONG_SECRET));
+  const { lacks } = await setup.token().catch(refused(wrongSecret(keys.appSecret)));
   if (lacks.length) throw new HttpError(409, `The token may not do enough. Make a new one in Meta and tick ${lacks.join(" and ")}.`);
   return setup.numbers().catch(refused("The numbers of this account could not be read."));
 }

@@ -324,7 +324,7 @@ test("WhatsApp: the token and the app secret are enough to find the numbers", as
   assert.match(JSON.stringify((await find()).body), /could not be read.*Object does not exist/);
   meta.targets = undefined; // A token for all accounts names none.
   assert.deepEqual((await find()).body, []);
-  for (const [change, said] of [[{ token: "old-token" }, /Check the access token.*Error validating/], [{ appSecret: "other" }, /Check the app secret/], [{ token: "" }, /Enter the access token/], [{ appSecret: "" }, /Enter the app secret/]] as const) {
+  for (const [change, said] of [[{ token: "old-token" }, /Check the access token.*Error validating/], [{ appSecret: "0".repeat(16) + "abcdef0123456789" }, /"Check the app secret: it must come from the same app/], [{ appSecret: "other" }, /32 characters.*this has 5\./], [{ appSecret: "123456789012345" }, /This is the App ID/], [{ appSecret: "EAAother" }, /This is an access token/], [{ token: "" }, /Enter the access token/], [{ appSecret: "" }, /Enter the app secret/]] as const) {
     const res = await find(change);
     assert.ok([400, 409].includes(res.status));
     assert.match(JSON.stringify(res.body), said);
