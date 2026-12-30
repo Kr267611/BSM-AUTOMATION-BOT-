@@ -15,7 +15,7 @@ export interface Sender {
   send(to: Recipient, content: Content): Promise<{ id: string }>;
 }
 
-export const NO_WHATSAPP = "WhatsApp is not connected yet. Open Automations, then Connections";
+export const NO_WHATSAPP = "WhatsApp is not connected yet. Open Settings, then Connections";
 
 export const noSender: Sender = {
   ready: false,

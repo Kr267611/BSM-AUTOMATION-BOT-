@@ -5,7 +5,6 @@ import { BOX_NAMES, type BoxType, type FlowKind } from "../../../shared/flow.ts"
 import { api, ApiFailure } from "../api.ts";
 import { BOX_INFO } from "../builder/boxInfo.ts";
 import { KINDS } from "../builder/kinds.ts";
-import { Swatch } from "../cloth.tsx";
 import { useMay } from "../session.ts";
 import { Button, Dialog, Empty, ErrorNote, Field, IconButton, Loading, messageOf, plural, SearchBox, Toggle, useLoad, when } from "../ui.tsx";
 
@@ -16,8 +15,6 @@ type Words<T> = {
   about: string;
   /** What happens when one that is on is deleted. */
   ifDeleted: string;
-  /** Its colours in the sample book, one per way through it. */
-  colours: (row: T) => string[];
   search: (row: T) => string;
   sample: (row: T) => ReactNode;
   column?: { name: string; cell: (row: T) => ReactNode };
@@ -76,8 +73,7 @@ export function FlowPage<T extends Row>(words: Words<T>) {
   );
 }
 
-/** One of them, with a swatch woven from its lines as in a mill's sample book. */
-function FlowLine<T extends Row>({ row, words: { kind, colours, sample, column }, change, busy, onRun, onDelete }: { row: T; words: Words<T>; change: boolean; busy: boolean; onRun: (action: () => Promise<unknown>) => void; onDelete: () => void }) {
+function FlowLine<T extends Row>({ row, words: { kind, sample, column }, change, busy, onRun, onDelete }: { row: T; words: Words<T>; change: boolean; busy: boolean; onRun: (action: () => Promise<unknown>) => void; onDelete: () => void }) {
   const go = useNavigate();
   const { path, api: at } = KINDS[kind];
   return (
@@ -85,12 +81,9 @@ function FlowLine<T extends Row>({ row, words: { kind, colours, sample, column }
       {change && <td><Toggle on={row.active} busy={busy} label={`${row.name} is ${row.active ? "on" : "off"}`} onChange={(active) => onRun(() => api("POST", `${at}/${row.id}/active`, { active }))} /></td>}
       <td>
         <div className="bot-line">
-          <Swatch colours={colours(row)} />
-          <div>
-            <p><Link className="strong" to={`${path}/${row.id}`}>{row.name}</Link> {!change && <span className={`badge ${row.active ? "badge-on" : ""}`}>{row.active ? "On" : "Off"}</span>}</p>
-            {sample(row)}
-            {row.errors > 0 && <p className="bad small"><CircleAlert size={15} aria-hidden /> {plural(row.errors, "thing")} to fix before it can be on</p>}
-          </div>
+          <p><Link className="strong" to={`${path}/${row.id}`}>{row.name}</Link> {!change && <span className={`badge ${row.active ? "badge-on" : ""}`}>{row.active ? "On" : "Off"}</span>}</p>
+          {sample(row)}
+          {row.errors > 0 && <p className="bad small"><CircleAlert size={15} aria-hidden /> {plural(row.errors, "thing")} to fix before it can be on</p>}
         </div>
       </td>
       <td className="wide-only"><ul className="sample-uses">{row.uses.map((t) => { const Icon = BOX_INFO[t].icon; return <li key={t}><Icon size={15} aria-hidden />{BOX_NAMES[t]}</li>; })}</ul></td>

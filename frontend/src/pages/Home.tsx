@@ -1,9 +1,9 @@
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Bot, Check, LayoutTemplate, Megaphone, MessagesSquare, Upload } from "lucide-react";
+import { Check, Plus, Upload } from "lucide-react";
 import type { AlertRow, Home, Overview } from "../../../shared/api.ts";
 import { api } from "../api.ts";
-import { silk, Stripes, UNDYED } from "../cloth.tsx";
+import { silk } from "../cloth.tsx";
 import { DayChart } from "../DayChart.tsx";
 import { useMay } from "../session.ts";
 import { Button, ErrorNote, Initials, Loading, PeriodChoice, plural, useLoad, useRepeat, when, type Period } from "../ui.tsx";
@@ -22,10 +22,15 @@ export function HomePage() {
   const { today, taps, alerts, system, waiting, campaigns } = data;
   return (
     <div className="page home">
-      <header>
-        <h1>{today.received + today.sent === 0 ? "No messages yet today" : `${plural(today.received, "message")} in, ${today.sent.toLocaleString("en-IN")} out today`}</h1>
-        {today.failed > 0 && <p className="bad strong">{plural(today.failed, "message")} could not be sent today. Open the chat to see why.</p>}
-      </header>
+      <header className="page-head"><h1>Dashboard</h1><QuickLinks /></header>
+
+      <ul className="numbers">
+        <li><Link to="/chats"><span>Waiting for a person</span><strong className={waiting.chats ? "warn" : ""}>{waiting.chats}</strong></Link></li>
+        {waiting.complaints !== null && <li><Link to="/complaints"><span>Complaints not closed</span><strong>{waiting.complaints}</strong></Link></li>}
+        <li><div><span>Messages in today</span><strong>{today.received.toLocaleString("en-IN")}</strong></div></li>
+        <li><div><span>Messages out today</span><strong>{today.sent.toLocaleString("en-IN")}</strong></div></li>
+        <li><div><span>Not sent today</span><strong className={today.failed ? "bad" : ""}>{today.failed}</strong></div></li>
+      </ul>
 
       {system && (
         <div className="stack">
@@ -38,23 +43,22 @@ export function HomePage() {
         </div>
       )}
 
-      <QuickLinks />
-
       <div className="home-main">
+        <section className="card">
+          <h2>For you</h2>
+          {alerts.length === 0 ? <p className="muted">Nothing is waiting for you. When a bot hands you a party, it shows up here.</p> : <Alerts list={alerts} onSeen={seen} />}
+        </section>
         <OverviewPart />
-        <Week taps={taps} />
       </div>
-
-      <section>
-        <h2>To do</h2>
-        <ul className="todo">
-          <li><Link to="/chats"><strong>{waiting.chats}</strong> {waiting.chats === 1 ? "party waits" : "parties wait"} for a person</Link></li>
-          {waiting.complaints !== null && <li><Link to="/complaints"><strong>{waiting.complaints}</strong> {waiting.complaints === 1 ? "complaint is" : "complaints are"} not closed</Link></li>}
-          {campaigns.map((c) => <li key={c.id}><Link to={`/campaigns/${c.id}`}><strong>{c.total ? Math.round((c.done / c.total) * 100) : 0}%</strong> of {c.name} is sent</Link></li>)}
-        </ul>
-        <h2>For you</h2>
-        {alerts.length === 0 ? <p className="muted">Nothing is waiting for you. When a bot hands you a party, it shows up here.</p> : <Alerts list={alerts} onSeen={seen} />}
-      </section>
+      <div className="home-main">
+        {campaigns.length > 0 && (
+          <section className="card">
+            <h2>Campaigns being sent</h2>
+            <ul className="bars">{campaigns.map((c) => <Bar key={c.id} name={<Link to={`/campaigns/${c.id}`}>{c.name}</Link>} value={`${c.done} of ${c.total}`} part={c.total ? c.done / c.total : 0} />)}</ul>
+          </section>
+        )}
+        <Taps taps={taps} />
+      </div>
     </div>
   );
 }
@@ -77,77 +81,27 @@ function OverviewPart() {
 
 function QuickLinks() {
   const may = useMay();
-  const links = ([
-    ["/chats", "Answer chats", MessagesSquare, true], ["/contacts/import", "Import contacts", Upload, may("contacts", "change")], ["/campaigns/new", "New campaign", Megaphone, may("campaigns", "change")],
-    ["/templates/new", "New template", LayoutTemplate, may("templates", "change")], ["/bots", "Manage chatbots", Bot, may("bots")],
-  ] as const).filter((l) => l[3]);
   return (
-    <section className="quick">
-      <h2>Quick links</h2>
-      <ul>{links.map(([to, name, Icon]) => <li key={to}><Link to={to}><Icon size={20} aria-hidden /> {name}</Link></li>)}</ul>
-    </section>
+    <div className="row">
+      {may("contacts", "change") && <Link className="btn" to="/contacts/import"><Upload size={17} aria-hidden /> Import contacts</Link>}
+      {may("campaigns", "change") && <Link className="btn btn-main" to="/campaigns/new"><Plus size={17} aria-hidden /> New campaign</Link>}
+    </div>
   );
 }
 
-/** The week's button taps as one woven cloth: the wider the stripe, the more taps. */
-function Week({ taps }: { taps: Home["taps"] }) {
-  const [over, setOver] = useState<string | null>(null);
-  const top = taps.slice(0, 5);
-  const rest = taps.slice(5).reduce((n, t) => n + t.count, 0);
-  const colours = dyeTaps(top);
-  const colourOf = (text: string) => colours.get(text) ?? UNDYED;
-  const total = taps.reduce((n, t) => n + t.count, 0);
-  const at = top.findIndex((t) => t.text === over);
-  const hover = (text: string | null) => ({ onPointerEnter: () => setOver(text), onPointerLeave: () => setOver(null) });
-
-  if (!taps.length) return (
-    <section>
-      <h2>What parties tapped in the last 7 days</h2>
-      <div className="loom" aria-hidden />
-      <p className="muted">No taps yet. Once parties tap your buttons, the week's cloth is woven here.</p>
-    </section>
-  );
-  return (
-    <section>
-      <h2>What parties tapped in the last 7 days</h2>
-      <div className="week">
-        <div className="cloth" role="img" aria-label={`Cloth with a stripe for each button. ${taps.map((t) => `${t.text}: ${plural(t.count, "tap")}`).join(", ")}.`}>
-          <Stripes parts={[...top.map((t) => ({ colour: colourOf(t.text), width: t.count })), ...(rest ? [{ colour: UNDYED, width: rest }] : [])]} />
-        </div>
-        <div className="week-over" aria-hidden>
-          {top.map((t) => <i key={t.text} style={{ flexGrow: t.count }} {...hover(t.text)} />)}
-          {rest > 0 && <i style={{ flexGrow: rest }} />}
-        </div>
-        {at >= 0 && (
-          <p className="tip" style={{ left: `${((top.slice(0, at).reduce((n, t) => n + t.count, 0) + top[at]!.count / 2) / total) * 100}%` }}>
-            <strong>{plural(top[at]!.count, "tap")}</strong> {top[at]!.text}
-          </p>
-        )}
-      </div>
-      <table className="week-table">
-        <thead><tr><th>Button</th><th className="num">Taps</th><th className="num">People</th></tr></thead>
-        <tbody>
-          {taps.map((t) => (
-            <tr key={t.text} className={over === t.text ? "over" : ""} {...hover(t.text)}>
-              <td><span className="dyed" style={{ "--colour": colourOf(t.text) } as CSSProperties} />{t.text}</td><td className="num strong">{t.count}</td><td className="num">{t.people}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
+function Bar({ name, value, part }: { name: ReactNode; value: string; part: number }) {
+  return <li><span>{name}</span><span className="muted">{value}</span><i style={{ "--part": `${part * 100}%` } as CSSProperties} aria-hidden /></li>;
 }
 
-/** A button has the colour that it has in its bot. If that one is taken, or no bot has the button, it gets a free one. */
-function dyeTaps(taps: Home["taps"]): Map<string, string> {
-  const free = new Set([0, 1, 2, 3, 4]);
-  const colours = new Map<string, string>();
-  const give = (text: string, thread: number) => { free.delete(thread); colours.set(text, silk(thread)); };
-  // By name and not by rank, so that a button keeps its colour while its place changes.
-  const names = [...taps].sort((a, b) => a.text.localeCompare(b.text));
-  for (const t of names) if (t.row !== null && free.has(t.row % 5)) give(t.text, t.row % 5);
-  for (const t of names) if (!colours.has(t.text)) give(t.text, [...free][0]!);
-  return colours;
+function Taps({ taps }: { taps: Home["taps"] }) {
+  const most = Math.max(...taps.map((t) => t.count), 1);
+  return (
+    <section className="card">
+      <h2>Buttons tapped in the last 7 days</h2>
+      {taps.length === 0 ? <p className="muted">No taps yet. Once parties tap your buttons, they are counted here.</p>
+        : <ul className="bars">{taps.map((t) => <Bar key={t.text} name={t.text} value={`${plural(t.count, "tap")}, ${t.people} ${t.people === 1 ? "person" : "people"}`} part={t.count / most} />)}</ul>}
+    </section>
+  );
 }
 
 function Alerts({ list, onSeen }: { list: AlertRow[]; onSeen: (id: string) => void }) {

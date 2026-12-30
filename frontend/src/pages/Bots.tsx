@@ -8,7 +8,7 @@ const rowsOf = (bot: BotRow) => (bot.match === "firstOfDay" ? [] : bot.starts);
 
 export const BotsPage = () => (
   <FlowPage<BotRow> kind="bot" title="Chatbots" add="New chatbot" about="A bot answers when a party taps a button or writes certain words." ifDeleted="Parties will stop getting its replies."
-    colours={(b) => (b.match === "firstOfDay" ? [silk(0)] : b.starts.map((_, i) => silk(i)))} search={(b) => b.starts.flat().join(" ")}
+    search={(b) => b.starts.flat().join(" ")}
     sample={(b) => <StartWords bot={b} />}
     starts={[["empty", "An empty drawing", "You add every box yourself"], ["complaints", "Complaint desk", "Asks area, machine, problem and photo, gives a number and tells the team"]]} />
 );

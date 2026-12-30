@@ -27,7 +27,7 @@ const AT_ONCE = 10;
 
 /** The other side may work again in a little while. */
 class TryLater extends Error {}
-export const NO_SHEETS = "Google Sheets is not connected yet. Open Automations, then Connections";
+export const NO_SHEETS = "Google Sheets is not connected yet. Open Settings, then Connections";
 
 export async function runWorkflows(deps: Deps, stop: () => boolean = () => false) {
   const lost = new Date(deps.now().getTime() - LOST_MS);

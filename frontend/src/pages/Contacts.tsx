@@ -68,22 +68,21 @@ export function ContactsPage() {
         <Empty title={q || segment || tag ? "No contact matches" : "No contacts yet"}>{!q && !segment && !tag && <p>Everyone who writes to the WhatsApp number is added by itself. You can also import a file.</p>}</Empty>
       ) : (
         <div className="scroll">
-          <table>
+          <table className="contacts">
             <thead><tr>
               {change && <th className="tick"><input type="checkbox" aria-label="All on this page" checked={shownIds.every((id) => picked.has(id))} onChange={(e) => setPicked(new Set(e.target.checked ? [...picked, ...shownIds] : [...picked].filter((id) => !shownIds.includes(id))))} /></th>}
-              <th>Name</th><th>Number</th><th>City</th><th>Tags</th><th>Engagement</th><th>Offers</th><th>Last message</th><th><span className="sr">Actions</span></th>
+              <th>Name</th><th className="wide-only">City</th><th className="wide-only">Tags</th><th>Engagement</th><th className="wide-only">Offers</th><th className="wide-only">Last message</th><th><span className="sr">Actions</span></th>
             </tr></thead>
             <tbody>
               {data.items.map((c) => (
                 <tr key={c.id} className={picked.has(c.id) ? "picked" : ""}>
                   {change && <td className="tick"><input type="checkbox" aria-label={`Pick ${c.name || phoneText(c.phone)}`} checked={picked.has(c.id)} onChange={(e) => pick(c.id, e.target.checked)} /></td>}
-                  <td><span className="who"><Initials name={c.name} /><Link className="strong" to={`/chats/${c.id}`}>{c.name || "No name"}</Link></span></td>
-                  <td className="nowrap">{phoneText(c.phone)}</td>
-                  <td>{c.city}</td>
-                  <td><span className="tags">{c.tags.map((t) => <span key={t}>{t}</span>)}</span></td>
+                  <td><span className="who"><Initials name={c.name} /><span><Link className="strong" to={`/chats/${c.id}`}>{c.name || "No name"}</Link><small>{phoneText(c.phone)}</small>{c.optedOut && <span className="narrow-only"><small className="bad">Never send</small>{change && <Button look="quiet" onClick={() => setAllowing(c)}>Allow</Button>}</span>}</span></span></td>
+                  <td className="wide-only">{c.city}</td>
+                  <td className="wide-only"><span className="tags">{c.tags.map((t) => <span key={t}>{t}</span>)}</span></td>
                   <td>{c.engagement && <span className={`badge badge-${c.engagement}`}>{c.engagement}</span>}</td>
-                  <td>{c.optedOut ? <span className="row tight"><span className="bad">Never send</span>{change && <Button look="quiet" onClick={() => setAllowing(c)}>Allow</Button>}</span> : "Allowed"}</td>
-                  <td className="nowrap">{c.lastMessageAt && when(c.lastMessageAt)}</td>
+                  <td className="wide-only">{c.optedOut ? <span className="row tight"><span className="bad">Never send</span>{change && <Button look="quiet" onClick={() => setAllowing(c)}>Allow</Button>}</span> : "Allowed"}</td>
+                  <td className="nowrap wide-only">{c.lastMessageAt && when(c.lastMessageAt)}</td>
                   <td className="actions"><IconButton label={`Edit ${c.name || phoneText(c.phone)}`} onClick={() => setEditing(c)}><Pencil size={16} /></IconButton></td>
                 </tr>
               ))}

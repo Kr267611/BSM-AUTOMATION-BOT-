@@ -77,7 +77,7 @@ export function settingsRoutes(env: Env, deps: Deps) {
     const { link, tab } = read(z.object({ link: z.string(), tab: z.string().trim().min(1, "write the tab's name") }), req.body);
     const id = sheetIdFrom(link);
     if (!id) throw new HttpError(400, "This is not a Google Sheet link.");
-    if (!deps.sheets) throw new HttpError(409, "Google Sheets is not connected yet. Open Automations, then Connections.");
+    if (!deps.sheets) throw new HttpError(409, "Google Sheets is not connected yet. Open Settings, then Connections.");
     try {
       res.json({ headers: (await deps.sheets.headers(id, tab)).filter((h) => h.trim()) });
     } catch (e) {

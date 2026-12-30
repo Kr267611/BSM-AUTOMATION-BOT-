@@ -311,7 +311,7 @@ test("WhatsApp: works at once, for sending, receiving and templates, and stops w
   assert.equal(await signed("real-secret"), 401);
   assert.equal(await signed(env.META_APP_SECRET), 200);
   const refused = await api(cookie, "POST", `/api/chats/${contact._id}/reply`, { text: "Hello" });
-  assert.match(JSON.stringify(refused.body), /Open Automations, then Connections/);
+  assert.match(JSON.stringify(refused.body), /Open Settings, then Connections/);
 });
 
 const find = (over: object = {}, as = cookie) => api(as, "POST", "/api/connections/whatsapp/numbers", { token: "good-token", appSecret: "real-secret", ...over });
@@ -471,7 +471,7 @@ test("Google: a wrong file is refused, and a good one is used for the sheets at 
   assert.match(JSON.stringify((await google('{"web":{}}')).body), /not the key file/);
   assert.match(JSON.stringify((await google(JSON.stringify({ client_email: "a@example.com", private_key: "cut off" }))).body), /private_key in this file is damaged/);
   const check = () => api(cookie, "POST", "/api/settings/sheets/check", { link: "x".repeat(30), tab: "Rates" });
-  assert.match(JSON.stringify((await check()).body), /Open Automations, then Connections/);
+  assert.match(JSON.stringify((await check()).body), /Open Settings, then Connections/);
   let good = false;
   deps.google = (json) => ({ email: (JSON.parse(json) as { client_email: string }).client_email, client: atStart.sheets!, check: async () => { if (!good) throw new Error("Google said: Invalid JWT Signature"); } });
   const json = JSON.stringify({ client_email: "sheets@example.com", private_key: "PRIVATE" });
