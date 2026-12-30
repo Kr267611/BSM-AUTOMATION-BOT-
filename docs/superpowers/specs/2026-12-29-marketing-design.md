@@ -26,7 +26,7 @@ out, and who answered. A party that answers is marked Hot, and the team goes on 
   account (token, payment) ends the day's sending and is shown on the page.
 - **Any answer** marks the party Hot and is shown on the page. STOP and "Not interested" end the offers, as everywhere.
 - **The file** has a sheet with parties and a sheet with messages; both are read by their headings. An empty cell changes nothing.
-  Messages become draft templates; one that is there under the same name stays as it is.
+  Messages become draft templates; under the same name, a draft becomes what the file says, and one that Meta has stays as it is.
 - It cannot be switched on while WhatsApp is not connected, a message still waits for Meta, or a workflow that is on sends the same
   messages.
 - Who may: "Bulk campaigns". The list shows only the parties this person may see.

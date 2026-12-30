@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { FileSpreadsheet, Send, Square, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ImportResult } from "../../../shared/api.ts";
-import { GROUPS, groupName, readMarketing, VIEWS, type GroupKey, type MarketingFile, type MarketingHome, type PartyRow, type View } from "../../../shared/marketing.ts";
+import { GROUPS, groupName, readMarketing, VIEWS, type GroupKey, type MarketingFile, type MarketingHome, type MessagesAdded, type PartyRow, type View } from "../../../shared/marketing.ts";
 import { clockText, WEEKDAYS } from "../../../shared/schedule.ts";
 import { api } from "../api.ts";
 import { silk } from "../cloth.tsx";
@@ -100,7 +100,7 @@ function Sending({ data, change, onData, reload, onFile, onPick, onMessages }: S
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {data.problem && <ErrorNote>{data.problem}.</ErrorNote>}
-      {told.length > 0 && <ErrorNote>Meta did not take {told.length === 1 ? "one message" : `${told.length} messages`}. {told[0]}</ErrorNote>}
+      {told.length > 0 && <ErrorNote>{told.length === 1 ? "One message" : `${told.length} messages`} did not go to Meta. {told.join(" ")}</ErrorNote>}
       <ol className="ready">
         <Step name="Parties" on={counts.allowed > 0} colour={0} state={counts.all ? `${count(counts.allowed)} of ${count(counts.all)} have given permission` : "No parties yet"}>
           {counts.all === 0 ? change && <Button onClick={onFile}>Add an Excel file</Button> : counts.allowed === 0 && <Button onClick={() => onPick("all")}>Set permission</Button>}
@@ -160,9 +160,9 @@ function AddFile({ file, onClose, onDone }: { file: MarketingFile; onClose: () =
   const { parties, ...messages } = file;
   const { error, busy, run } = useAction();
   const [done, setDone] = useState(0);
-  const [result, setResult] = useState<{ messages: { added: number; kept: number } | null; parties: ImportResult } | null>(null);
+  const [result, setResult] = useState<{ messages: MessagesAdded | null; parties: ImportResult } | null>(null);
   const start = () => run(async () => {
-    const made = messages.messages.length ? await api<{ added: number; kept: number }>("POST", "/marketing/import/messages", messages) : null;
+    const made = messages.messages.length ? await api<MessagesAdded>("POST", "/marketing/import/messages", messages) : null;
     const total: ImportResult = { added: 0, updated: 0, same: 0, skipped: [] };
     for (let from = 0; from < parties.length; from += PART) {
       const r = await api<ImportResult>("POST", "/marketing/import/parties", { rows: parties.slice(from, from + PART), first: from === 0 });
@@ -179,7 +179,7 @@ function AddFile({ file, onClose, onDone }: { file: MarketingFile; onClose: () =
       {result ? (
         <div className="stack">
           {parties.length > 0 && <p>{plural(result.parties.added, "party", "parties")} added, {count(result.parties.updated)} updated, {count(result.parties.same)} already the same.</p>}
-          {result.messages && <p>{plural(result.messages.added, "message")} added{result.messages.kept > 0 && `, ${count(result.messages.kept)} were here already and stay as they are`}.</p>}
+          {result.messages && <p>{plural(result.messages.added, "message")} added, {count(result.messages.updated)} updated, {count(result.messages.kept)} stay as they are.</p>}
           {result.parties.skipped.length > 0 && (
             <details className="by-hand"><summary>{plural(result.parties.skipped.length, "row")} left out</summary><ul className="skipped">{result.parties.skipped.slice(0, 100).map((s) => <li key={s.row}>Row {s.row}: {s.reason}</li>)}</ul></details>
           )}

@@ -6,6 +6,8 @@ import type { Category, TemplateContent, TemplateStatus } from "./template.ts";
 export const GROUPS = ["A", "B", "C", "D", "none"] as const;
 export type GroupKey = (typeof GROUPS)[number];
 export const groupName = (g: GroupKey) => (g === "none" ? "No group" : `Group ${g}`);
+/** `updated`: drafts that became what the file says. `kept`: they were the same, or Meta has them already. */
+export type MessagesAdded = { added: number; updated: number; kept: number };
 /** `order`: template IDs, the first message first. */
 export type Group = { about: string; order: string[] };
 export type Groups = Record<GroupKey, Group>;

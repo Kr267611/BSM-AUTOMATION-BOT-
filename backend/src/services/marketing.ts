@@ -1,8 +1,9 @@
 /** The marketing series: who gets which message, the sending, and what comes back. */
+import { isDeepStrictEqual } from "node:util";
 import type { QueryFilter } from "mongoose";
 import type { ImportResult } from "../../../shared/api.ts";
 import { phoneFrom } from "../../../shared/contacts.ts";
-import { emptyGroups, GAP_DAYS, GROUPS, MAX_FAILS, NO_NAME, VIEWS, type GroupKey, type Groups, type MarketingHome, type MarketingParty, type MessageRow, type PartyChange, type PartyRow, type View } from "../../../shared/marketing.ts";
+import { emptyGroups, GAP_DAYS, GROUPS, MAX_FAILS, NO_NAME, VIEWS, type GroupKey, type Groups, type MarketingHome, type MarketingParty, type MessageRow, type PartyChange, type MessagesAdded, type PartyRow, type View } from "../../../shared/marketing.ts";
 import { nextTime } from "../../../shared/schedule.ts";
 import { emptyTemplate, slotsOf, templateProblems, type TemplateContent } from "../../../shared/template.ts";
 import { dayText, timeText } from "../engine/dates.ts";
@@ -104,9 +105,10 @@ export async function marketingHome(mine: Query, deps: Deps): Promise<MarketingH
 async function todoFor({ groups }: SeriesFields, templates: TemplateDoc[], deps: Deps): Promise<string[]> {
   const todo: string[] = [];
   if (!(await Contact.exists({ "marketing.ok": true }))) todo.push("No party has permission yet. Pick those that agreed, and set their permission to Yes.");
-  const waiting = templates.filter((t) => t.status === "Draft" || t.status === "Pending").length;
+  const drafts = templates.filter((t) => t.status === "Draft").length, pending = templates.filter((t) => t.status === "Pending").length;
   if (!templates.length) todo.push("There are no messages yet.");
-  else if (waiting) todo.push(`Meta has not approved ${waiting === 1 ? "one message" : `${waiting} messages`} yet.`);
+  else if (drafts) todo.push(`${drafts === 1 ? "One message has" : `${drafts} messages have`} not gone to Meta yet. Send ${drafts === 1 ? "it" : "them"} for approval first.`);
+  else if (pending) todo.push(`Meta is still checking ${pending === 1 ? "one message" : `${pending} messages`}. Try again when it has approved ${pending === 1 ? "it" : "them"}.`);
   else if (![...planOf(groups, templates).values()].some((list) => list.length)) todo.push("None of the messages can be sent. Open them to see why.");
   if (!deps.sender.ready) todo.push("WhatsApp is not connected yet.");
   const other = await Workflow.findOne({ active: true, "flow.boxes.data.templateId": { $in: templates.map((t) => String(t._id)) } }).select("name").lean();
@@ -170,8 +172,8 @@ export async function submitAll(deps: Deps): Promise<{ submitted: number; proble
 
 /* The file. */
 
-/** Makes draft templates and puts them into the groups. A template that is there under the same name stays as it is. */
-export async function importMessages({ messages, about, perDay }: { messages: MessageRow[]; about: Partial<Record<GroupKey, string>>; perDay: number | null }): Promise<{ added: number; kept: number }> {
+/** Makes draft templates and puts them into the groups. Under the same name, a draft becomes what the file says, and a template that Meta has stays as it is. */
+export async function importMessages({ messages, about, perDay }: { messages: MessageRow[]; about: Partial<Record<GroupKey, string>>; perDay: number | null }): Promise<MessagesAdded> {
   const known = new Map((await Template.find({ name: { $in: messages.map((m) => m.name) } }).sort({ language: -1 })).map((t) => [t.name, t]));
   const contents = new Map<string, TemplateContent>();
   // Everything is checked before the first one is made.
@@ -180,9 +182,19 @@ export async function importMessages({ messages, about, perDay }: { messages: Me
     if (contents.has(name)) refuse("Its name is in the file twice.");
     const content: TemplateContent = { ...emptyTemplate(), body: text, footer: footer || FOOTER, buttons: buttons.map((b) => ({ kind: "reply", text: b, value: "" })) };
     content.samples = Object.fromEntries(slotsOf(content).map(({ key }) => [key, NO_NAME]));
-    const problem = misfit(known.get(name) ?? { unsupported: null, content }) ?? (known.has(name) ? null : templateProblems(name, content)[0]);
+    const atMeta = known.get(name)?.status === "Draft" ? undefined : known.get(name);
+    const problem = atMeta ? misfit(atMeta) : misfit({ unsupported: null, content }) ?? templateProblems(name, content)[0];
     if (problem) refuse(problem);
     contents.set(name, content);
+  }
+  let updated = 0;
+  for (const [name, t] of known) {
+    const content = contents.get(name)!;
+    if (t.status !== "Draft" || (!t.fileId && isDeepStrictEqual(JSON.parse(JSON.stringify(t.content)), content))) continue;
+    t.set({ content, fileId: null, unsupported: null });
+    t.markModified("content");
+    await t.save();
+    updated++;
   }
   const ids = new Map([...known].map(([name, t]) => [name, String(t._id)]));
   // Lists show the newest first, so the first message is made last.
@@ -194,7 +206,7 @@ export async function importMessages({ messages, about, perDay }: { messages: Me
     groups[g] = { about: about[g] ?? groups[g].about, order: order.length ? order : groups[g].order };
   }
   await change({ groups, ...(perDay ? { perDay } : {}) });
-  return { added: messages.length - known.size, kept: known.size };
+  return { added: messages.length - known.size, updated, kept: known.size - updated };
 }
 
 /** Puts parties into the list. Known numbers are updated, what they got so far stays, and nobody who said STOP gets messages again. */

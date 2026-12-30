@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import type { Chat, ImportResult } from "../../shared/api.ts";
-import { readMarketing, type MarketingHome, type MarketingParties } from "../../shared/marketing.ts";
+import { readMarketing, type MarketingHome, type MarketingParties, type MessagesAdded } from "../../shared/marketing.ts";
 import { Bot, Contact, Message, Series, Template, WebhookLog, Workflow } from "../src/models.ts";
 import { runMarketing } from "../src/services/marketing.ts";
 import { processCall } from "../src/services/webhooks.ts";
@@ -43,7 +43,7 @@ const home = () => call<MarketingHome>("GET", "");
 const parties = (more = "") => call<MarketingParties>("GET", `/parties?view=all&group=&q=${more}`);
 async function addFile(sheets = [PARTIES, MESSAGES]) {
   const { parties: rows, ...messages } = readMarketing(sheets);
-  const made = messages.messages.length ? await call<{ added: number; kept: number }>("POST", "/import/messages", messages) : null;
+  const made = messages.messages.length ? await call<MessagesAdded>("POST", "/import/messages", messages) : null;
   return { made, result: rows.length ? await call<ImportResult>("POST", "/import/parties", { rows }) : null };
 }
 const approve = () => Template.updateMany({}, { status: "Approved", metaId: "t" });
@@ -57,7 +57,7 @@ const status = (id: string, s: string, code?: number) => meta({ statuses: [{ id,
 
 test("a file brings parties and messages, and can be added again", async () => {
   const { made, result } = await addFile();
-  assert.deepEqual(made, { added: 2, kept: 0 });
+  assert.deepEqual(made, { added: 2, updated: 0, kept: 0 });
   assert.deepEqual([result!.added, result!.skipped], [5, []]);
   const h = await home();
   assert.deepEqual([h.counts.all, h.counts.allowed, h.perDay, h.days, h.at, h.active], [5, 3, 10, [2, 4], "11:30", false]);
@@ -68,9 +68,25 @@ test("a file brings parties and messages, and can be added again", async () => {
 
   await Contact.updateOne({ phone: "919800000001" }, { $set: { "marketing.sent": 1, optedOut: true, engagement: "Stop" } });
   const again = await addFile([[PARTIES[0]!, ["", "9800000001", "", "", "C", "Warm"], ["No number", "", "", "", "", ""], ["Again", "9800000001", "", "", "", ""]], MESSAGES]);
-  assert.deepEqual([again.made, again.result!.updated, again.result!.skipped.length], [{ added: 0, kept: 2 }, 1, 2]);
+  assert.deepEqual([again.made, again.result!.updated, again.result!.skipped.length], [{ added: 0, updated: 0, kept: 2 }, 1, 2]);
   const p = (await party(1))!;
   assert.deepEqual([p.name, p.marketing!.greeting, p.marketing!.ok, p.marketing!.group, p.marketing!.sent, p.engagement], ["Asha Textiles", "Ashaben", true, "C", 1, "Stop"]);
+});
+
+test("a draft becomes what the file says, and a message that Meta has stays as it is", async () => {
+  await addFile();
+  const [one, two] = await Template.find().sort({ name: 1 });
+  one!.set({ content: { ...one!.content, header: { ...one!.content.header, kind: "video" }, body: "Dear {{1}}, watch this." } });
+  one!.markModified("content");
+  await one!.save();
+  const { problems } = await call<{ problems: string[] }>("POST", "/submit");
+  assert.match(problems.join(), /week_1: Add a sample/);
+  await Template.updateOne({ _id: two!._id }, { $set: { "content.body": "Dear {{1}}, as Meta has it." } });
+  assert.deepEqual((await addFile()).made, { added: 0, updated: 1, kept: 1 });
+  const h = await home();
+  assert.deepEqual(h.messages.map((m) => [m.status, m.content.header.kind, m.content.body]), [["Draft", "none", "Dear {{1}}, we miss you."], ["Pending", "none", "Dear {{1}}, as Meta has it."]]);
+  assert.deepEqual(h.groups.A.order, [String(one!._id), String(two!._id)]);
+  assert.deepEqual(await call("POST", "/submit"), { submitted: 1, problems: [] });
 });
 
 test("a file without parties or messages, or with a message that cannot work, is refused", async () => {
@@ -85,8 +101,9 @@ test("it goes on only when everything is ready", async () => {
   assert.match((await on()).body.error, /No party has permission.*no messages/);
   await addFile();
   const no = await on();
-  assert.deepEqual([no.status, /not approved 2 messages/.test(no.body.error)], [409, true]);
+  assert.deepEqual([no.status, /2 messages have not gone to Meta yet/.test(no.body.error)], [409, true]);
   assert.deepEqual(await call("POST", "/submit"), { submitted: 2, problems: [] });
+  assert.match((await on()).body.error, /still checking 2 messages/);
   await approve();
   deps.sender = { ...usual.sender, ready: false };
   assert.match((await on()).body.error, /not connected/);
