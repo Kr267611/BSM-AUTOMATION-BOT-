@@ -369,6 +369,13 @@ test("WhatsApp: messages come in without a step at Meta", async () => {
   assert.equal((await details()).receives, "");
 });
 
+test("WhatsApp: Meta's own app on a test number does not stand in the way", async () => {
+  meta.apps = [{ whatsapp_business_api_data: { id: "999", name: "WA DevX Webhook Events 1P App" } }];
+  await added(whatsapp());
+  assert.equal((await details()).receives, "yes");
+  assert.equal(meta.apps.length, 2);
+});
+
 test("WhatsApp: another app on the account is not joined without asking, and an app that serves another program is never taken over", async () => {
   meta.apps = [{ whatsapp_business_api_data: { id: "888", name: "Old provider" } }];
   const id = await added(whatsapp());

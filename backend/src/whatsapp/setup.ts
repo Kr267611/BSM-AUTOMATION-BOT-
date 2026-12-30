@@ -4,6 +4,8 @@ import { graph, type GraphConfig } from "./graph.ts";
 
 const OBJECT = "whatsapp_business_account";
 const NEEDED = ["whatsapp_business_management", "whatsapp_business_messaging"];
+/** Meta's own app on accounts with a test number. It shows the messages in Meta's dashboard and answers nobody. */
+const META_OWN = /^WA DevX Webhook Events\b/;
 
 type Token = { expires_at?: number; scopes?: string[]; granular_scopes?: { scope: string; target_ids?: string[] }[] };
 type Subscription = { object: string; callback_url?: string; active?: boolean; fields?: (string | { name: string })[] };
@@ -48,7 +50,7 @@ export function metaSetup(config: GraphConfig, appSecret: string) {
       const messages = ours?.fields?.some((f) => (typeof f === "string" ? f : f.name) === "messages") ?? false;
       return {
         on: !!here && goesTo === address && messages && ours?.active !== false, goesTo,
-        others: apps.data.filter((a) => a !== here).map((a) => a.whatsapp_business_api_data?.name || "Another app"),
+        others: apps.data.filter((a) => a !== here).map((a) => a.whatsapp_business_api_data?.name || "Another app").filter((name) => !META_OWN.test(name)),
       };
     },
     /** Meta calls the address at once, and refuses it when the verify token does not come back. */
