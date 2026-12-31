@@ -2,6 +2,7 @@
 import type { Types } from "mongoose";
 import type { Out } from "../engine/run.ts";
 import { Message, type ContactDoc, type MessageDoc } from "../models.ts";
+import { MetaError } from "../whatsapp/graph.ts";
 import type { Content } from "../whatsapp/sender.ts";
 import { touch, windowOpen } from "./contacts.ts";
 import type { Deps } from "./conversation.ts";
@@ -24,6 +25,7 @@ export async function sendOut(contact: ContactDoc, content: Content, log: Log, d
     message.set({ status: "sent", waMessageId: id });
   } catch (e) {
     failure = e;
+    if (e instanceof MetaError) console.error("not sent", e.code, e.message);
     message.set({ status: "failed", error: e instanceof Error ? e.message : String(e) });
   }
   await message.save();

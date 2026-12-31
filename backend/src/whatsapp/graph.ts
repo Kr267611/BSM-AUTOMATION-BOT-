@@ -11,6 +11,9 @@ export class MetaError extends Error {
 type Reply = { error?: { message?: string; code?: number; error_user_msg?: string; error_data?: { details?: string } } };
 type Call = { json?: unknown; body?: Uint8Array<ArrayBuffer> | FormData; headers?: Record<string, string>; query?: Record<string, string>; seconds?: number };
 
+/** A new token does not help here, so say what does. */
+const BLOCKED = "Meta has stopped your Meta app or account. Look in Business Support Home at Meta for the reason, and ask for a review there.";
+
 export function graph({ token, version, baseUrl = "https://graph.facebook.com", fetchFn = fetch }: GraphConfig) {
   return async function call<T extends object>(method: "GET" | "POST" | "DELETE", path: string, { json, body, headers, query, seconds = 15 }: Call = {}): Promise<T> {
     const res = await fetchFn(`${baseUrl}/${version}/${path}${query ? `?${new URLSearchParams(query)}` : ""}`, {
@@ -22,7 +25,8 @@ export function graph({ token, version, baseUrl = "https://graph.facebook.com", 
     const reply = await res.json().catch(() => null) as (T & Reply) | null;
     if (!res.ok || !reply || reply.error) {
       const e = reply?.error;
-      throw new MetaError([e?.error_user_msg ?? e?.message ?? `WhatsApp answered ${res.status}`, e?.error_data?.details].filter(Boolean).join(": "), e?.code ?? null);
+      const said = [e?.error_user_msg ?? e?.message ?? `WhatsApp answered ${res.status}`, e?.error_data?.details].filter(Boolean).join(": ");
+      throw new MetaError(/api access blocked/i.test(said) ? `${said} ${BLOCKED}` : said, e?.code ?? null);
     }
     return reply;
   };

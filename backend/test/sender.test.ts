@@ -39,7 +39,7 @@ test("up to three options are buttons, more are a list", async () => {
   assert.deepEqual(calls[0]!.body.interactive.body, { text: "Pick" });
   assert.deepEqual(calls[0]!.body.interactive.action.buttons[0], { type: "reply", reply: { id: "q:b:0", title: "Option 0" } });
   assert.equal(calls[1]!.body.interactive.type, "list");
-  assert.deepEqual(calls[1]!.body.interactive.action, { button: "Choose", sections: [{ rows: options(4).map((o) => ({ id: o.id, title: o.label })) }] });
+  assert.deepEqual(calls[1]!.body.interactive.action, { button: "Choose", sections: [{ title: "Your choice", rows: options(4).map((o) => ({ id: o.id, title: o.label })) }] });
 });
 
 test("text made too long by its {{words}} is cut to WhatsApp's limit", async () => {
@@ -58,6 +58,11 @@ test("Meta's reason is passed on, without the token", async () => {
 test("with no connection set up, sending says so", async () => {
   assert.equal(noSender.ready, false);
   await assert.rejects(noSender.send(to, { text: "Hi" }), /not connected yet/);
+});
+
+test("a blocked Meta app is explained, since a new token would not help", async () => {
+  const { sender } = stub(400, { error: { message: "API access blocked.", code: 200 } });
+  await assert.rejects(sender.send(to, { text: "Hi" }), /API access blocked\. Meta has stopped your Meta app or account\. Look in Business Support Home/);
 });
 
 test("a template and files go out in WhatsApp's form", async () => {

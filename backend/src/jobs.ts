@@ -35,7 +35,7 @@ export function startJobs(env: Env, deps: Deps): () => Promise<unknown> {
   every(3, "workflows", () => runWorkflows(deps, () => stopped));
   every(5, "calls to other apps", () => runHookCalls());
   every(60, "templates that wait for Meta", () => checkPending(deps.account));
-  every(3600, "test of the accounts", () => testAccounts(env, deps));
+  every(600, "test of the accounts", () => testAccounts(env, deps));
   every(3, "Google Sheet rows", async () => { if (deps.sheets) await runSheetRows(deps.sheets); });
   return () => { stopped = true; timers.forEach(clearTimeout); return Promise.all(running); };
 }

@@ -51,6 +51,6 @@ function payload(content: Content) {
     type: "interactive",
     interactive: options.length <= LIMITS.buttons
       ? { type: "button", body, action: { buttons: options.map((o) => ({ type: "reply", reply: { id: o.id, title: o.label } })) } }
-      : { type: "list", body, action: { button: "Choose", sections: [{ rows: options.map((o) => ({ id: o.id, title: o.label })) }] } },
+      : { type: "list", body, action: { button: "Choose", sections: [{ title: "Your choice", rows: options.map((o) => ({ id: o.id, title: o.label })) }] } },
   };
 }

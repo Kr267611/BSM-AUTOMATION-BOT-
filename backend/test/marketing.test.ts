@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import type { Chat, ImportResult } from "../../shared/api.ts";
 import { readMarketing, type MarketingHome, type MarketingParties, type MessagesAdded } from "../../shared/marketing.ts";
-import { Bot, Contact, Message, Series, Template, WebhookLog, Workflow } from "../src/models.ts";
+import { Bot, Connection, Contact, Message, Series, Template, WebhookLog, Workflow } from "../src/models.ts";
 import { runMarketing } from "../src/services/marketing.ts";
 import { processCall } from "../src/services/webhooks.ts";
 import { MetaError } from "../src/whatsapp/graph.ts";
@@ -120,6 +120,18 @@ test("it goes on only when everything is ready", async () => {
   const h = (await on()).body as MarketingHome;
   assert.deepEqual([h.active, h.nextAt, h.todo, h.due], [true, TUESDAY.toISOString(), [], 3]);
   assert.equal((await api(cookie, "DELETE", `/api/templates/${first!._id}`)).status, 409);
+});
+
+test("when Meta refuses the connection, the page says why and nothing can be sent", async () => {
+  const saved = await Connection.create({ kind: "whatsapp", name: "WhatsApp", details: {}, locked: "x", state: "failed", error: "API access blocked." });
+  const home = async () => (await api(cookie, "GET", "/api/marketing")).body as MarketingHome;
+  const now = await home();
+  assert.equal(now.whatsapp.broken, "API access blocked.");
+  assert.match(now.todo[0]!, /^WhatsApp does not work at the moment/);
+  assert.equal((await api(cookie, "POST", "/api/marketing/send")).status, 409);
+  await saved.set({ state: "working", error: null }).save();
+  assert.equal((await home()).whatsapp.broken, null);
+  assert.doesNotMatch((await home()).todo.join(" "), /does not work/);
 });
 
 test("on its day each allowed party gets the next message of its group, once a week", async () => {

@@ -36,7 +36,7 @@ export type MarketingHome = {
   /** `due`: how many parties could get a message right now. */
   counts: Record<View, number>; due: number; sent: { sent: number; delivered: number; read: number };
   groups: Record<GroupKey, Group & { parties: number }>; messages: MarketingMessage[];
-  whatsapp: { connected: boolean; /** Why no answers come in. */ silent: string | null };
+  whatsapp: { connected: boolean; /** What Meta said when it last refused the connection. */ broken: string | null; /** Why no answers come in. */ silent: string | null };
   /** What must be done before it can be switched on. */
   todo: string[];
 };

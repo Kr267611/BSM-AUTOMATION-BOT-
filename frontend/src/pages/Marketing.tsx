@@ -108,15 +108,15 @@ function Sending({ data, change, onData, reload, onFile, onPick, onMessages }: S
         <Step name="Parties" on={counts.allowed > 0} colour={0} state={counts.all ? `${count(counts.allowed)} of ${count(counts.all)} have given permission` : "No parties yet"}>
           {counts.all === 0 ? change && <Button onClick={onFile}>Add an Excel file</Button> : counts.allowed === 0 && <Button onClick={() => onPick("all")}>Set permission</Button>}
         </Step>
-        <Step name="WhatsApp" on={whatsapp.connected && !whatsapp.silent} colour={1} state={!whatsapp.connected ? "Not connected" : whatsapp.silent ? "Sends, but no answers come in" : "Connected"}>
-          {!whatsapp.connected ? (connect ? <Button onClick={() => setAsking("whatsapp")}>Connect WhatsApp</Button> : <span className="muted small">An Admin can connect it.</span>) : whatsapp.silent && <Link to="/connections">Fix this</Link>}
+        <Step name="WhatsApp" on={whatsapp.connected && !whatsapp.broken && !whatsapp.silent} colour={1} state={!whatsapp.connected ? "Not connected" : whatsapp.broken ? "Connected, but Meta refuses it" : whatsapp.silent ? "Sends, but no answers come in" : "Connected"}>
+          {!whatsapp.connected ? (connect ? <Button onClick={() => setAsking("whatsapp")}>Connect WhatsApp</Button> : <span className="muted small">An Admin can connect it.</span>) : whatsapp.broken ? <span className="bad small">{whatsapp.broken}</span> : whatsapp.silent && <Link to="/connections">Fix this</Link>}
         </Step>
         <Step name="Messages" on={approved > 0 && !drafts && !pending} colour={2} state={messages.length ? `Meta has approved ${approved} of ${messages.length}${pending && drafts ? ` and is checking ${pending}` : ""}` : "No messages yet"}>
           {bare > 0 && change && <span className="muted small">{bare === 1 ? "One has" : `${bare} have`} room for a picture or video, but none is added. {bare === 1 ? "It goes" : "They go"} as text only.</span>}
           {refused > 0 && <span className="bad small">Meta refused {refused}. Open Messages below to see why.</span>}
           {messages.length === 0 ? change && counts.all > 0 && <Button onClick={onMessages}>Add messages</Button>
             : drafts > 0 && whatsapp.connected && change ? <Button busy={busy} onClick={() => void submit()}>{busy ? "Sending to Meta" : `Send ${drafts} for approval`}</Button>
-            : pending > 0 ? <span className="muted small">Meta is checking {pending}. It often takes some minutes.</span> : drafts > 0 && <span className="muted small">Connect WhatsApp, then send them for approval here.</span>}
+            : pending > 0 ? <span className="muted small">{whatsapp.broken ? `${pending} are at Meta. Their answer can be read when WhatsApp works again.` : `Meta is checking ${pending}. It can take up to 24 hours.`}</span> : drafts > 0 && <span className="muted small">Connect WhatsApp, then send them for approval here.</span>}
         </Step>
       </ol>
       {asking === "times" && <Times data={data} onClose={() => setAsking(null)} onData={(d) => { onData(d); setAsking(null); }} />}

@@ -84,7 +84,7 @@ export async function marketingHome(mine: Query, deps: Deps): Promise<MarketingH
     Contact.aggregate<{ _id: GroupKey; n: number }>([{ $match: VIEW_QUERY.all }, { $group: { _id: "$marketing.group", n: { $sum: 1 } } }]),
     Contact.aggregate<{ _id: unknown; n: number }>([{ $match: VIEW_QUERY.reached }, { $unwind: "$marketing.got" }, { $group: { _id: "$marketing.got", n: { $sum: 1 } } }]),
     Message.aggregate<{ _id: string; n: number }>([{ $match: { marketing: true } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
-    Connection.findOne({ kind: "whatsapp", state: "working" }).lean(),
+    Connection.findOne({ kind: "whatsapp" }).lean(),
     todoFor(series, templates, deps),
   ]);
   const inGroup = new Map(perGroup.map((g) => [g._id, g.n])), got = new Map(perMessage.map((m) => [String(m._id), m.n]));
@@ -97,13 +97,14 @@ export async function marketingHome(mine: Query, deps: Deps): Promise<MarketingH
     messages: idsIn(series.groups).flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({
       id: String(t._id), name: t.name, status: t.status, reason: t.reason, category: t.category, content: t.content, fileId: t.fileId ? String(t.fileId) : null, parties: got.get(String(t._id)) ?? 0,
     })),
-    whatsapp: { connected: deps.sender.ready, silent: whatsapp?.details.silent || null }, todo,
+    whatsapp: { connected: deps.sender.ready, broken: whatsapp?.state === "failed" ? whatsapp.error : null, silent: (whatsapp?.state === "working" && whatsapp.details.silent) || null }, todo,
   };
 }
 
 /** What stands in the way of sending, in the order in which it is done. */
 async function todoFor({ groups }: SeriesFields, templates: TemplateDoc[], deps: Deps): Promise<string[]> {
   const todo: string[] = [];
+  if (await Connection.exists({ kind: "whatsapp", state: "failed" })) todo.push("WhatsApp does not work at the moment. Put that right first.");
   if (!(await Contact.exists({ "marketing.ok": true }))) todo.push("No party has permission yet. Pick those that agreed, and set their permission to Yes.");
   const drafts = templates.filter((t) => t.status === "Draft").length, pending = templates.filter((t) => t.status === "Pending").length;
   if (!templates.length) todo.push("There are no messages yet.");
